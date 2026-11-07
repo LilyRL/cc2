@@ -16,11 +16,11 @@ pub const Store = struct {
         };
     }
 
-    pub fn add(self: *Store, diagnostic: Diagnostic) !void {
+    pub fn add(self: *Store, diagnostic: Diagnostic) lib.AllocError!void {
         try self.diagnostics.append(self.gpa, diagnostic);
     }
 
-    pub fn addMessage(self: *Store, stage: Diagnostic.Stage, message: []const u8, span: Span) !void {
+    pub fn addMessage(self: *Store, stage: Diagnostic.Stage, message: []const u8, span: Span) lib.AllocError!void {
         const diagnostic = Diagnostic{
             .stage = stage,
             .message = message,
@@ -87,7 +87,7 @@ fn firstCharOfLine(file: *const lib.File, line_index: usize) usize {
     }
 }
 
-fn printSpanSource(out: *std.Io.Writer, span: Span, file: ?lib.File) !void {
+fn printSpanSource(out: *std.Io.Writer, span: Span, file: ?lib.File) lib.WriterError!void {
     if (file) |f| {
         const start = @min(span.start, f.source.len);
         const end = start + @min(span.end -| start, f.source.len - start);
@@ -121,7 +121,7 @@ fn printSpanSource(out: *std.Io.Writer, span: Span, file: ?lib.File) !void {
     }
 }
 
-pub fn print(self: *const Diagnostic, state: *const lib.State, out: *std.Io.Writer) !void {
+pub fn print(self: *const Diagnostic, state: *const lib.State, out: *std.Io.Writer) lib.WriterError!void {
     try out.writeAll(ansi.fg.bold.red);
 
     try out.writeAll(switch (self.stage) {

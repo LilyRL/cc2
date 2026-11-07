@@ -1,6 +1,7 @@
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const builtin = @import("builtin");
+const lib = @import("root.zig");
 
 const BinaryFormat = enum { mach, elf };
 const WordSize = enum { u32, u64 };
@@ -90,7 +91,7 @@ const table = [_]struct { []const u8, NamedArg }{
     .{ "--no-float-checks", .no_float_checks },
 };
 
-fn printHelp(writer: anytype) !void {
+fn printHelp(writer: anytype) lib.WriterError!void {
     try writer.writeAll("Usage: cc2 [options] <input file>\n");
     try writer.writeAll("Options:\n");
     try writer.writeAll("  --help, -h                     Show this help message\n");

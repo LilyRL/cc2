@@ -244,14 +244,14 @@ pub const Formatter = struct {
         }
     }
 
-    pub fn formatIncDec(op: IncDec, writer: *Writer) !void {
+    pub fn formatIncDec(op: IncDec, writer: *Writer) lib.WriterError!void {
         try writer.writeAll(switch (op) {
             .increment => "++",
             .decrement => "--",
         });
     }
 
-    pub fn formatUnaryOperator(op: UnaryOperator, writer: *Writer) !void {
+    pub fn formatUnaryOperator(op: UnaryOperator, writer: *Writer) lib.WriterError!void {
         try writer.writeAll(switch (op) {
             .bitwise_not => "~",
             .negate => "-",
@@ -259,7 +259,7 @@ pub const Formatter = struct {
         });
     }
 
-    pub fn formatBinaryOperator(op: BinaryOperator, writer: *Writer) !void {
+    pub fn formatBinaryOperator(op: BinaryOperator, writer: *Writer) lib.WriterError!void {
         try writer.writeAll(switch (op) {
             .add => "+",
             .sub => "-",
@@ -293,7 +293,7 @@ pub const Formatter = struct {
         });
     }
 
-    pub fn formatType(ty: Type, writer: *Writer) !void {
+    pub fn formatType(ty: Type, writer: *Writer) lib.WriterError!void {
         try writer.writeAll(switch (ty) {
             .int => "int",
             .long => "long",
@@ -423,14 +423,14 @@ pub const Formatter = struct {
         }
     }
 
-    pub fn formatProgram(self: *const Self, program: Program, writer: *Writer) !void {
+    pub fn formatProgram(self: *const Self, program: Program, writer: *Writer) lib.WriterError!void {
         for (program.declarations) |decl| {
             try self.formatDeclaration(decl, writer, 0);
             try writer.writeAll("\n");
         }
     }
 
-    pub fn formatDeclaration(self: *const Self, decl: Declaration, writer: *Writer, indentation: usize) !void {
+    pub fn formatDeclaration(self: *const Self, decl: Declaration, writer: *Writer, indentation: usize) lib.WriterError!void {
         switch (decl) {
             .function => |f| {
                 try self.formatFunctionDeclaration(f, writer, indentation);
@@ -442,7 +442,7 @@ pub const Formatter = struct {
         }
     }
 
-    pub fn formatFunctionDeclaration(self: *const Self, func: FunctionDeclaration, writer: *Writer, indentation: usize) !void {
+    pub fn formatFunctionDeclaration(self: *const Self, func: FunctionDeclaration, writer: *Writer, indentation: usize) lib.WriterError!void {
         try indent(writer, indentation);
         try formatType(func.return_type, writer);
         try writer.writeAll(" ");
@@ -487,19 +487,19 @@ pub const Formatter = struct {
         }
     }
 
-    pub fn formatFunctionParameter(self: *const Self, param: FunctionParameter, writer: *Writer) !void {
+    pub fn formatFunctionParameter(self: *const Self, param: FunctionParameter, writer: *Writer) lib.WriterError!void {
         try formatType(param.ty, writer);
         try writer.writeAll(" ");
         try writer.writeAll(self.state.identifiers.get(param.name).?);
     }
 
-    fn indent(writer: *Writer, indentation: usize) !void {
+    fn indent(writer: *Writer, indentation: usize) lib.WriterError!void {
         for (0..indentation) |_| {
             try writer.writeAll("    ");
         }
     }
 
-    pub fn formatVariableDeclaration(self: *const Self, var_decl: VariableDeclaration, writer: *Writer, indentation: usize) !void {
+    pub fn formatVariableDeclaration(self: *const Self, var_decl: VariableDeclaration, writer: *Writer, indentation: usize) lib.WriterError!void {
         try indent(writer, indentation);
         try formatType(var_decl.ty, writer);
         try writer.writeAll(" ");

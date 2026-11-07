@@ -1,4 +1,5 @@
 const std = @import("std");
+const lib = @import("root.zig");
 const Identifier = @This();
 
 id: u32,
@@ -31,7 +32,7 @@ pub const Interner = struct {
         return self.id_to_str.get(id.id);
     }
 
-    pub fn intern(self: *Interner, s: []const u8) !Identifier {
+    pub fn intern(self: *Interner, s: []const u8) lib.AllocError!Identifier {
         if (self.str_to_id.get(s)) |id| return raw(id);
         const owned = try self.arena.dupe(u8, s);
         const id: u32 = @intCast(self.str_to_id.count());
@@ -40,7 +41,7 @@ pub const Interner = struct {
         return raw(id);
     }
 
-    fn randId(self: *Interner, s: []const u8) !u32 {
+    fn randId(self: *Interner, s: []const u8) lib.AllocError!u32 {
         const ptr = self.unique_identifier_counts.getPtr(s);
         if (ptr) |count_ptr| {
             const count = count_ptr.*;
@@ -52,7 +53,7 @@ pub const Interner = struct {
         }
     }
 
-    pub fn random(self: *Interner, s: []const u8) !Identifier {
+    pub fn random(self: *Interner, s: []const u8) lib.AllocError!Identifier {
         const CHARS: *const [62]u8 = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
         var n = try self.randId(s);

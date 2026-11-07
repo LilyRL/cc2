@@ -1,4 +1,5 @@
 const std = @import("std");
+const lib = @import("root.zig");
 
 pub const Constant = union(Constant.Type) {
     int: i32,
@@ -17,7 +18,7 @@ pub const Constant = union(Constant.Type) {
         double,
     };
 
-    pub fn fmt(self: Constant, writer: anytype) !void {
+    pub fn fmt(self: Constant, writer: anytype) lib.WriterError!void {
         switch (self) {
             .int => try writer.print("int({d})", .{self.int}),
             .uint => try writer.print("uint({d})", .{self.uint}),

@@ -16,7 +16,7 @@ name: []const u8,
 linemap: std.ArrayList(usize),
 id: FileId,
 
-fn generateLinemap(source: []const u8, gpa: std.mem.Allocator) !std.ArrayList(usize) {
+fn generateLinemap(source: []const u8, gpa: std.mem.Allocator) lib.AllocError!std.ArrayList(usize) {
     var linemap: std.ArrayList(usize) = .empty;
     try linemap.append(gpa, 0);
 
@@ -39,7 +39,7 @@ pub const Store = struct {
         return .{ .map = FileMap.init(gpa), .gpa = gpa };
     }
 
-    pub fn newFile(self: *Store, name: []const u8, source: []const u8) !File {
+    pub fn newFile(self: *Store, name: []const u8, source: []const u8) lib.AllocError!File {
         const id = self.map.count();
         const linemap = try generateLinemap(source, self.gpa);
 
@@ -55,7 +55,7 @@ pub const Store = struct {
         return self.map.get(id.raw);
     }
 
-    pub fn add(self: *Store, file: File) !void {
+    pub fn add(self: *Store, file: File) lib.AllocError!void {
         try self.map.put(file.id.raw, file);
     }
 

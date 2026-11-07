@@ -95,10 +95,11 @@ pub fn main(init: std.process.Init) !u8 {
     return 0;
 }
 
-fn preprocess_source(input_path: []const u8, alloc: std.mem.Allocator, io: std.Io, stderr: *std.Io.Writer) ![]const u8 {
+const PreprocessError = error{ CouldNotRun, Failed };
+fn preprocess_source(input_path: []const u8, alloc: std.mem.Allocator, io: std.Io, stderr: *std.Io.Writer) PreprocessError![]const u8 {
     const res = std.process.run(alloc, io, .{ .argv = &[_][]const u8{ "gcc", "-E", "-P", input_path } }) catch |e| {
         stderr.print("failed to run preprocessor: {}\n", .{e}) catch {};
-        return error.PreprocessorFailed;
+        return PreprocessError.CouldNotRun;
     };
 
     const is_success = switch (res.term) {
@@ -108,7 +109,7 @@ fn preprocess_source(input_path: []const u8, alloc: std.mem.Allocator, io: std.I
 
     if (!is_success) {
         stderr.print("GCC preprocess step failed:\n{s}", .{res.stderr}) catch {};
-        return error.PreprocessorFailed;
+        return PreprocessError.Failed;
     }
 
     return res.stdout;

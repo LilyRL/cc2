@@ -19,6 +19,9 @@ pub const types = @import("types.zig");
 pub const ansi = @import("ansi.zig");
 pub const utils = @import("utils.zig");
 
+pub const AllocError = std.mem.Allocator.Error;
+pub const WriterError = std.Io.Writer.Error;
+
 pub const State = struct {
     identifiers: Identifier.Interner,
     arena: std.mem.Allocator,
@@ -36,21 +39,23 @@ pub const State = struct {
         };
     }
 
-    pub fn lex(self: *State, file_id: FileId) !std.ArrayList(Token) {
-        const file = self.files.get(file_id) orelse return error.file_not_found;
+    pub const LexError = error{ Invalid, OutOfMemory, FileNotFound };
+    pub fn lex(self: *State, file_id: FileId) LexError!std.ArrayList(Token) {
+        const file = self.files.get(file_id) orelse return LexError.FileNotFound;
         const source = file.source;
         const tokens = try @import("lexer.zig").lex(source, file_id, self);
         return tokens;
     }
 
-    pub fn createFile(self: *State, text: []const u8, path: []const u8) !FileId {
+    pub fn createFile(self: *State, text: []const u8, path: []const u8) AllocError!FileId {
         const name = try self.arena.dupe(u8, path);
         const file_object = try self.files.newFile(name, text);
         try self.files.add(file_object);
         return file_object.id;
     }
 
-    pub fn openFile(self: *State, path: []const u8, io: std.Io) !FileId {
+    pub const OpenFileError = AllocError || std.Io.Reader.Error || std.Io.File.OpenError;
+    pub fn openFile(self: *State, path: []const u8, io: std.Io) OpenFileError!FileId {
         const cwd = std.Io.Dir.cwd();
         var file = try cwd.openFile(io, path, .{ .mode = .read_only });
         const length = try file.length(io);

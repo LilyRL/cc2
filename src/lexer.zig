@@ -9,7 +9,9 @@ const Constant = lib.Constant;
 const Identifier = lib.Identifier;
 const Span = lib.Span;
 
-pub fn lex(input: []const u8, file_id: lib.FileId, state: *lib.State) !Lexer.TokenList {
+pub const Error = error{ Invalid, OutOfMemory };
+
+pub fn lex(input: []const u8, file_id: lib.FileId, state: *lib.State) Error!Lexer.TokenList {
     var lexer = Lexer.new(input, file_id, state);
     return lexer.run();
 }
@@ -18,7 +20,7 @@ pub const Token = struct {
     span: Span,
     tag: Tag,
 
-    pub fn fmt(self: Token, writer: anytype, state: *lib.State) !void {
+    pub fn fmt(self: Token, writer: anytype, state: *lib.State) lib.WriterError!void {
         try writer.print("{d:0>3}..{d:0>3}: ", .{ self.span.start, self.span.end });
         switch (self.tag) {
             .ident => |i| try writer.print("identifier({s})", .{state.identifiers.get(i).?}),
@@ -205,11 +207,11 @@ pub const Lexer = struct {
         };
     }
 
-    fn pushToken(self: *Self, token: Token) !void {
+    fn pushToken(self: *Self, token: Token) lib.AllocError!void {
         try self.tokens.append(self.gpa, token);
     }
 
-    fn run(self: *Self) !TokenList {
+    fn run(self: *Self) Error!TokenList {
         errdefer self.tokens.deinit(self.gpa);
 
         while (self.next()) |char| {
@@ -220,16 +222,16 @@ pub const Lexer = struct {
         return self.tokens;
     }
 
-    fn addDiagnostic(self: *Self, message: []const u8, span: Span) !void {
+    fn addDiagnostic(self: *Self, message: []const u8, span: Span) lib.AllocError!void {
         try self.diagnostics.*.addMessage(.lex, message, span);
     }
 
-    fn printDiagnostic(self: *Self, comptime fmt: []const u8, args: anytype, span: Span) !void {
+    fn printDiagnostic(self: *Self, comptime fmt: []const u8, args: anytype, span: Span) lib.AllocError!void {
         const str = try std.fmt.allocPrint(self.arena, fmt, args);
         try self.addDiagnostic(str, span);
     }
 
-    fn unexpectedCharacter(self: *Self, char: u8) !void {
+    fn unexpectedCharacter(self: *Self, char: u8) lib.AllocError!void {
         const message = try std.fmt.allocPrint(self.arena, "Unexpected character: {c}", .{char});
         try self.addDiagnostic(message, self.newSpan(self.start, self.current));
     }
@@ -246,7 +248,7 @@ pub const Lexer = struct {
         return self.newSpan(self.current - 1, self.current);
     }
 
-    fn nextChar(self: *Self, char: u8) !void {
+    fn nextChar(self: *Self, char: u8) Error!void {
         if (isWhitespace(char)) {
             return;
         } else if (isIdentifierStart(char)) {
@@ -258,7 +260,7 @@ pub const Lexer = struct {
         }
     }
 
-    fn lexIdentOrKeyword(self: *Self) !void {
+    fn lexIdentOrKeyword(self: *Self) Error!void {
         while (self.peek()) |c| {
             if (!isIdentifierBody(c)) break;
             self.current += 1;
@@ -281,7 +283,7 @@ pub const Lexer = struct {
         }
     }
 
-    fn lexNumber(self: *Self) !void {
+    fn lexNumber(self: *Self) Error!void {
         self.current = self.current - 1;
 
         if (self.peek() != null) {
@@ -338,7 +340,7 @@ pub const Lexer = struct {
         }
     }
 
-    fn consumeSuffix(self: *Self, is_decimal: bool, is_float: bool) ![]const Constant.Type {
+    fn consumeSuffix(self: *Self, is_decimal: bool, is_float: bool) Error![]const Constant.Type {
         const suffix_start = self.current;
         self.consumeWhile(isIdentifierStart);
         if (self.current != suffix_start) {
@@ -364,7 +366,7 @@ pub const Lexer = struct {
         return candidate_types;
     }
 
-    fn lexFloat(self: *Self, suffix_start: usize, ty: Constant.Type) !void {
+    fn lexFloat(self: *Self, suffix_start: usize, ty: Constant.Type) Error!void {
         const span = self.newSpan(self.start, suffix_start);
         const text = self.source[self.start..suffix_start];
 
@@ -386,7 +388,7 @@ pub const Lexer = struct {
         });
     }
 
-    fn lexInteger(self: *Self, suffix_start: usize, base: u8, candidate_types: []const Constant.Type) !void {
+    fn lexInteger(self: *Self, suffix_start: usize, base: u8, candidate_types: []const Constant.Type) Error!void {
         const digits = self.source[self.start..suffix_start];
         const magnitude = std.fmt.parseInt(u128, digits, base) catch {
             try self.addDiagnostic("integer literal is too large", self.newSpan(self.start, suffix_start));
@@ -417,7 +419,7 @@ pub const Lexer = struct {
         try self.pushToken(.{ .span = literal_span, .tag = .{ .literal = constant.? } });
     }
 
-    fn lexOperator(self: *Self) !void {
+    fn lexOperator(self: *Self) Error!void {
         inline for (1..4) |n| {
             const length = 4 - n;
             if (self.operatorAt(length)) |tag| {
