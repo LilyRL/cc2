@@ -25,6 +25,7 @@ const Parser = struct {
     diagnostics: *lib.Diagnostics,
     file_id: lib.FileId,
     identifiers: *lib.Identifier.Interner,
+    compiler_state: *lib.State,
 
     const Self = @This();
 
@@ -37,6 +38,7 @@ const Parser = struct {
             .diagnostics = &state.diagnostics,
             .file_id = file_id,
             .identifiers = &state.identifiers,
+            .compiler_state = state,
         };
     }
 
@@ -319,7 +321,7 @@ const Parser = struct {
             },
             else => {
                 const found = try self.peekOrError();
-                const message = try std.fmt.allocPrint(self.arena, "unexpected token: {}, expected '=', ';', '('", .{found.tag});
+                const message = try std.fmt.allocPrint(self.arena, "unexpected token: {s}, expected '=', ';', '('", .{@tagName(found.tag)});
                 self.addDiagnostic(message, found.span);
                 return Error.Invalid;
             },
@@ -436,7 +438,7 @@ const Parser = struct {
             else => {
                 const span = self.currentSpan();
                 if (self.current()) |found| {
-                    const message = std.fmt.allocPrint(self.arena, "unexpected token: {}, expected expression", .{found.tag}) catch "unexpected token";
+                    const message = std.fmt.allocPrint(self.arena, "unexpected token: {s}, expected expression", .{@tagName(found.tag)}) catch "unexpected token";
                     self.addDiagnostic(message, span);
                 } else {
                     self.addDiagnostic("unexpected end of file, expected expression", span);
@@ -910,7 +912,7 @@ const Parser = struct {
     }
 
     fn addExpectedTokenDiagnostic(self: *Self, expected: Token.Tag) void {
-        const message = std.fmt.allocPrint(self.arena, "unexpected token, expected: {}", .{expected}) catch return;
+        const message = std.fmt.allocPrint(self.arena, "unexpected token, expected: {s}", .{@tagName(expected)}) catch return;
         const span = self.currentSpan();
         self.addDiagnostic(message, span);
     }
