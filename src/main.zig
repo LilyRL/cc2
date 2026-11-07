@@ -18,7 +18,7 @@ pub fn main(init: std.process.Init) !u8 {
     const stderr = &buffered_err.interface;
     defer stderr.flush() catch {};
 
-    var file_buffer: [4096]u8 = undefined;
+    const file_buffer = try arena.allocator().alloc(u8, 8192);
 
     const args = lib.CompilerArgs.parse(init.minimal.args, gpa, stdout, stderr) catch |e| {
         if (e == error.OutOfMemory) {
@@ -27,76 +27,55 @@ pub fn main(init: std.process.Init) !u8 {
         return 1;
     };
 
-    if (args.keep_intermediates) {
-        Io.Dir.cwd().createDir(io, "output", .default_dir) catch |e| switch (e) {
-            error.PathAlreadyExists => {},
-            else => stderr.print("failed to create output directory: {}\n", .{e}) catch {},
-        };
+    if (!createOutputDir(io, stderr)) {
+        return 1;
     }
 
     var state = lib.State.init(gpa, arena.allocator());
     defer state.deinit();
 
-    const src = try preprocess_source(args.input_path, arena.allocator(), io, stderr);
+    const src = try preprocessSource(args.input_path, arena.allocator(), io, stderr);
     const file_id = try state.createFile(src, args.input_path);
-    var tokens = state.lex(file_id) catch |e| switch (e) {
-        error.Invalid => {
-            for (state.diagnostics.diagnostics.items) |diagnostic| {
-                try diagnostic.print(&state, stdout);
-            }
-            return 1;
-        },
-        else => {
-            stderr.print("failed to lex file: {}\n", .{e}) catch {};
-            return 1;
-        },
-    };
+    var tokens = lexTokens(file_id, &state, stderr) orelse return 1;
     defer tokens.deinit(gpa);
 
     if (args.keep_intermediates) {
-        var output_file = try Io.Dir.cwd().createFile(io, args.tokens_path, .{});
-        defer output_file.close(io);
-        var output_writer = output_file.writer(io, &file_buffer);
-        defer output_writer.interface.flush() catch {};
-
-        for (tokens.items) |token| {
-            try token.fmt(&output_writer.interface, &state);
-            try output_writer.interface.writeAll("\n");
-        }
+        writeTokensToFile(io, &args, file_buffer, tokens.items, &state) catch |e| {
+            stderr.print("failed to write tokens to file: {}\n", .{e}) catch {};
+            return 1;
+        };
     }
 
     if (args.lex_only) {
-        for (tokens.items) |token| {
-            try token.fmt(stdout, &state);
-            try stdout.writeAll("\n");
-        }
+        try writeTokens(tokens.items, stdout, &state);
         return 0;
     }
 
-    const program = lib.parse(tokens.items, file_id, &state) catch |e| switch (e) {
-        error.Invalid => {
-            for (state.diagnostics.diagnostics.items) |diagnostic| {
-                try diagnostic.print(&state, stdout);
-            }
-            return 1;
-        },
-        else => {
-            stderr.print("failed to parse file: {}\n", .{e}) catch {};
-            return 1;
-        },
-    };
+    const program = parseProgram(tokens.items, file_id, &state, stderr) orelse return 1;
 
     const formatter = lib.ast.Formatter{ .state = state };
     try formatter.formatProgram(
-        program,
+        &program,
         stdout,
     );
 
     return 0;
 }
 
+fn createOutputDir(io: std.Io, stderr: *std.Io.Writer) bool {
+    const cwd = std.Io.Dir.cwd();
+    const output_dir = "output";
+    cwd.createDir(io, output_dir, .default_dir) catch |err| {
+        if (err != error.PathAlreadyExists) {
+            stderr.print("failed to create output directory: {}\n", .{err}) catch {};
+            return false;
+        }
+    };
+    return true;
+}
+
 const PreprocessError = error{ CouldNotRun, Failed };
-fn preprocess_source(input_path: []const u8, alloc: std.mem.Allocator, io: std.Io, stderr: *std.Io.Writer) PreprocessError![]const u8 {
+fn preprocessSource(input_path: []const u8, alloc: std.mem.Allocator, io: std.Io, stderr: *std.Io.Writer) PreprocessError![]const u8 {
     const res = std.process.run(alloc, io, .{ .argv = &[_][]const u8{ "gcc", "-E", "-P", input_path } }) catch |e| {
         stderr.print("failed to run preprocessor: {}\n", .{e}) catch {};
         return PreprocessError.CouldNotRun;
@@ -113,4 +92,53 @@ fn preprocess_source(input_path: []const u8, alloc: std.mem.Allocator, io: std.I
     }
 
     return res.stdout;
+}
+
+fn lexTokens(file_id: lib.FileId, state: *lib.State, stderr: *std.Io.Writer) ?std.ArrayList(lib.Token) {
+    return state.lex(file_id) catch |e| switch (e) {
+        error.Invalid => {
+            for (state.diagnostics.diagnostics.items) |diagnostic| {
+                diagnostic.print(state, stderr) catch {};
+            }
+            return null;
+        },
+        else => {
+            stderr.print("failed to lex file: {}\n", .{e}) catch {};
+            return null;
+        },
+    };
+}
+
+fn writeTokens(tokens: []const lib.Token, writer: *std.Io.Writer, state: *lib.State) lib.WriterError!void {
+    for (tokens) |token| {
+        try token.fmt(writer, state);
+        try writer.writeAll("\n");
+    }
+}
+
+fn writeTokensToFile(io: std.Io, args: *const lib.CompilerArgs, file_buffer: []u8, tokens: []lib.Token, state: *lib.State) !void {
+    var output_file = try Io.Dir.cwd().createFile(io, args.tokens_path, .{});
+    defer output_file.close(io);
+    var output_writer = output_file.writer(io, file_buffer);
+    defer output_writer.interface.flush() catch {};
+
+    for (tokens) |token| {
+        try token.fmt(&output_writer.interface, state);
+        try output_writer.interface.writeAll("\n");
+    }
+}
+
+fn parseProgram(tokens: []const lib.Token, file_id: lib.FileId, state: *lib.State, stderr: *std.Io.Writer) ?lib.ast.Program {
+    return lib.parse(tokens, file_id, state) catch |e| switch (e) {
+        error.Invalid => {
+            for (state.diagnostics.diagnostics.items) |diagnostic| {
+                diagnostic.print(state, stderr) catch {};
+            }
+            return null;
+        },
+        else => {
+            stderr.print("failed to parse file: {}\n", .{e}) catch {};
+            return null;
+        },
+    };
 }

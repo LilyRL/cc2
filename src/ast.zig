@@ -423,7 +423,7 @@ pub const Formatter = struct {
         }
     }
 
-    pub fn formatProgram(self: *const Self, program: Program, writer: *Writer) lib.WriterError!void {
+    pub fn formatProgram(self: *const Self, program: *const Program, writer: *Writer) lib.WriterError!void {
         for (program.declarations) |decl| {
             try self.formatDeclaration(decl, writer, 0);
             try writer.writeAll("\n");
