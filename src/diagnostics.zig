@@ -8,16 +8,20 @@ const Diagnostic = @This();
 pub const Store = struct {
     diagnostics: std.ArrayList(Diagnostic),
     gpa: std.mem.Allocator,
+    arena: std.mem.Allocator,
 
-    pub fn init(gpa: std.mem.Allocator) Store {
+    pub fn init(arena: std.mem.Allocator, gpa: std.mem.Allocator) Store {
         return .{
             .diagnostics = std.ArrayList(Diagnostic).empty,
             .gpa = gpa,
+            .arena = arena,
         };
     }
 
     pub fn add(self: *Store, diagnostic: Diagnostic) lib.AllocError!void {
-        try self.diagnostics.append(self.gpa, diagnostic);
+        var d = diagnostic;
+        d.labels = try self.arena.dupe(Label, diagnostic.labels);
+        try self.diagnostics.append(self.gpa, d);
     }
 
     pub fn addMessage(self: *Store, stage: Diagnostic.Stage, message: []const u8, span: Span) lib.AllocError!void {
@@ -33,6 +37,10 @@ pub const Store = struct {
     pub fn deinit(self: *Store) void {
         self.diagnostics.deinit(self.gpa);
     }
+
+    pub fn isEmpty(self: *const Store) bool {
+        return self.diagnostics.items.len == 0;
+    }
 };
 
 stage: Stage,
@@ -42,7 +50,7 @@ labels: []const Label,
 
 pub const Stage = enum { lex, parse, resolve, typecheck, const_eval, codegen };
 
-const Label = struct {
+pub const Label = struct {
     span: Span,
     message: []const u8,
 };
@@ -87,7 +95,7 @@ fn firstCharOfLine(file: *const lib.File, line_index: usize) usize {
     }
 }
 
-fn printSpanSource(out: *std.Io.Writer, span: Span, file: ?lib.File) lib.WriterError!void {
+fn printSpan(out: *std.Io.Writer, span: Span, file: ?lib.File, hl: []const u8) lib.WriterError!void {
     if (file) |f| {
         const start = @min(span.start, f.source.len);
         const end = start + @min(span.end -| start, f.source.len - start);
@@ -101,7 +109,7 @@ fn printSpanSource(out: *std.Io.Writer, span: Span, file: ?lib.File) lib.WriterE
         const end_line_last_char = lastCharOfLine(&f, end_line);
 
         try out.print("    --> {s}:{d}:{d}\n", .{ f.name, start_line + 1, start - start_line_first_char });
-        try out.print("{d: >4} |  {s}{s}{s}", .{ start_line + 1, f.source[start_line_first_char..start], ansi.fg.underline.red, f.source[start..@max(start, @min(start_line_last_char, end))] });
+        try out.print("{d: >4} |  {s}{s}{s}", .{ start_line + 1, f.source[start_line_first_char..start], hl, f.source[start..@max(start, @min(start_line_last_char, end))] });
 
         if (end_line > start_line + 1) {
             for (start_line + 1..end_line) |i| {
@@ -133,13 +141,20 @@ pub fn print(self: *const Diagnostic, state: *const lib.State, out: *std.Io.Writ
         .codegen => "error(code generation): ",
     });
 
-    try out.writeAll(ansi.fg.high_intensity.bold.white);
+    try out.writeAll(ansi.fg.high_intensity.white);
     try out.writeAll(self.message);
     try out.writeAll("\n");
     try out.writeAll(ansi.reset);
 
     const file = state.files.get(self.span.file_id);
-    try printSpanSource(out, self.span, file);
+    try printSpan(out, self.span, file, ansi.fg.underline.red);
+
+    for (self.labels) |label| {
+        try out.writeAll("\n\n");
+        try out.print("{s}note{s}: {s}{s}{s}\n", .{ ansi.fg.blue, ansi.reset, ansi.fg.high_intensity.white, label.message, ansi.reset });
+        try printSpan(out, label.span, file, ansi.fg.underline.blue);
+    }
+
     try out.writeAll("\n\n");
 }
 
