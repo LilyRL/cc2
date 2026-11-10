@@ -18,6 +18,8 @@ pub const ast = @import("ast.zig");
 pub const types = @import("types.zig");
 pub const ansi = @import("ansi.zig");
 pub const utils = @import("utils.zig");
+pub const analysis = @import("analysis/analysis.zig");
+pub const preprocessor = @import("preprocessor.zig");
 
 pub const AllocError = std.mem.Allocator.Error;
 pub const WriterError = std.Io.Writer.Error;

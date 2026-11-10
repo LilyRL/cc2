@@ -38,6 +38,7 @@ pub const Interner = struct {
         const id: u32 = @intCast(self.str_to_id.count());
         try self.str_to_id.put(self.gpa, s, id);
         try self.id_to_str.put(id, owned);
+        try self.unique_identifier_counts.put(self.gpa, s, 0);
         return raw(id);
     }
 
@@ -76,6 +77,11 @@ pub const Interner = struct {
         try self.str_to_id.put(self.gpa, buf, id);
         try self.id_to_str.put(id, buf);
         return raw(id);
+    }
+
+    pub fn makeUnique(self: *Interner, old: Identifier) lib.AllocError!Identifier {
+        const old_str = self.get(old) orelse @panic("makeUnique called on void identifier. this should never happen");
+        return self.random(old_str);
     }
 
     pub fn deinit(self: *Interner) void {

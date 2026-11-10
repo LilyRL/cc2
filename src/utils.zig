@@ -1,3 +1,9 @@
+const std = @import("std");
+
+pub fn strcmp(a: []const u8, b: []const u8) bool {
+    std.mem.eql(u8, a, b);
+}
+
 pub fn sliceContains(comptime T: type, haystack: []const T, needle: T) bool {
     for (haystack) |thing| {
         if (thing == needle) {

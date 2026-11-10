@@ -126,17 +126,19 @@ pub const Stmt = struct {
     span: Span,
 
     pub const Tag = union(enum) {
+        const While = struct { cond: *Expr, body: *Stmt, label: Identifier };
+
         @"return": *Expr,
         expr: *Expr,
         @"if": struct { cond: *Expr, if_true: *Stmt, if_false: ?*Stmt },
         null,
         goto: Identifier,
-        label: struct { name: Identifier, body: *Stmt },
+        label: struct { name: Identifier, stmt: *Stmt },
         compound: Block,
         @"break": ?Identifier,
         @"continue": ?Identifier,
-        @"while": struct { cond: *Expr, body: *Stmt, label: Identifier },
-        do_while: struct { body: *Stmt, cond: *Expr, label: Identifier },
+        @"while": While,
+        do_while: While,
         @"for": struct {
             init: ForInit,
             cond: ?*Expr,
@@ -164,7 +166,7 @@ pub const Stmt = struct {
 ///////////////////////////////////////////////////////////////////////////////
 
 pub const Formatter = struct {
-    state: lib.State,
+    state: *lib.State,
 
     const Self = @This();
     const Writer = std.Io.Writer;
@@ -332,7 +334,7 @@ pub const Formatter = struct {
             .label => |i| {
                 try writer.print("{s}:", .{self.state.identifiers.get(i.name).?});
                 try writer.writeAll(";\n");
-                try self.formatStatement(i.body, writer, indentation);
+                try self.formatStatement(i.stmt, writer, indentation);
             },
             .compound => |block| {
                 try self.formatBlock(block, writer, indentation);
