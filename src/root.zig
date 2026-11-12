@@ -2,24 +2,26 @@ const std = @import("std");
 const Io = std.Io;
 
 pub const Constant = @import("constant.zig").Constant;
-pub const Identifier = @import("identifier.zig");
-pub const Diagnostic = @import("diagnostics.zig");
+pub const Identifier = @import("Identifier.zig");
+pub const Diagnostic = @import("Diagnostics.zig");
 pub const CompilerArgs = @import("args.zig");
 pub const Diagnostics = Diagnostic.Store;
 pub const File = @import("file.zig");
 pub const FileId = File.FileId;
 pub const Files = File.Store;
 pub const Token = @import("lexer.zig").Token;
+pub const CodeSource = preprocessor.CodeSource;
 
 pub const lex = @import("lexer.zig").lex;
 pub const parse = @import("parser.zig").parse;
+pub const preprocessTokens = preprocessor.preprocessTokens;
 
 pub const ast = @import("ast.zig");
 pub const types = @import("types.zig");
 pub const ansi = @import("ansi.zig");
 pub const utils = @import("utils.zig");
-pub const analysis = @import("analysis/analysis.zig");
-pub const preprocessor = @import("preprocessor.zig");
+pub const analysis = @import("analysis/mod.zig");
+pub const preprocessor = @import("preprocessor/mod.zig");
 
 pub const AllocError = std.mem.Allocator.Error;
 pub const WriterError = std.Io.Writer.Error;
@@ -37,7 +39,7 @@ pub const State = struct {
             .arena = arena,
             .gpa = gpa,
             .files = Files.init(gpa),
-            .diagnostics = Diagnostics.init(gpa),
+            .diagnostics = Diagnostics.init(arena, gpa),
         };
     }
 
@@ -45,7 +47,7 @@ pub const State = struct {
     pub fn lex(self: *State, file_id: FileId) LexError!std.ArrayList(Token) {
         const file = self.files.get(file_id) orelse return LexError.FileNotFound;
         const source = file.source;
-        const tokens = try @import("lexer.zig").lex(source, file_id, self);
+        const tokens = try @import("lexer.zig").lex(source, CodeSource.file(file_id), self);
         return tokens;
     }
 
@@ -56,16 +58,21 @@ pub const State = struct {
         return file_object.id;
     }
 
-    pub const OpenFileError = AllocError || std.Io.Reader.Error || std.Io.File.OpenError;
+    pub const OpenFileError = AllocError || std.Io.Reader.Error || std.Io.File.OpenError || std.Io.File.LengthError;
     pub fn openFile(self: *State, path: []const u8, io: std.Io) OpenFileError!FileId {
+        const canonical_path = try std.fs.path.resolveAlloc(self.gpa, &.{path});
+        if (self.files.path_to_id.get(canonical_path)) |id| {
+            return id;
+        }
+
         const cwd = std.Io.Dir.cwd();
-        var file = try cwd.openFile(io, path, .{ .mode = .read_only });
+        const file = try cwd.openFile(io, path, .{});
         const length = try file.length(io);
         var buf = try self.arena.alloc(u8, length);
         var file_reader = file.reader(io, buf);
         try file_reader.interface.readSliceAll(buf[0..]);
 
-        return self.createFile(buf, path);
+        return self.createFile(buf, canonical_path);
     }
 
     pub fn deinit(self: *State) void {
@@ -76,11 +83,23 @@ pub const State = struct {
 };
 
 pub const Span = struct {
-    file_id: FileId,
+    source: CodeSource,
     start: u64,
     end: u64,
 
-    pub fn new(start: u64, end: u64, file_id: FileId) Span {
-        return .{ .start = start, .end = end, .file_id = file_id };
+    pub fn new(start: u64, end: u64, source: CodeSource) Span {
+        return .{ .start = start, .end = end, .source = source };
+    }
+
+    pub fn join(self: Span, other: Span) Span {
+        if (!std.meta.eql(self, other)) {
+            // i think this is better?
+            return self;
+        }
+        return .{
+            .source = self.source,
+            .start = @min(self.start, other.start),
+            .end = @max(self.end, other.end),
+        };
     }
 };

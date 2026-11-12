@@ -34,10 +34,8 @@ pub fn main(init: std.process.Init) !u8 {
     var state = lib.State.init(gpa, arena.allocator());
     defer state.deinit();
 
-    const src = try preprocessSource(args.input_path, arena.allocator(), io, stderr);
-    const file_id = try state.createFile(src, args.input_path);
+    const file_id = try state.openFile(args.input_path, io);
     var tokens = lexTokens(file_id, &state, stderr) orelse return 1;
-    defer tokens.deinit(gpa);
 
     if (args.keep_intermediates) {
         writeTokensToFile(io, &args, file_buffer, tokens.items, &state) catch |e| {
@@ -51,9 +49,34 @@ pub fn main(init: std.process.Init) !u8 {
         return 0;
     }
 
-    const program = parseProgram(tokens.items, file_id, &state, stderr) orelse return 1;
+    var preprocessed = lib.preprocessTokens(tokens.items, &state, io) catch |e| switch (e) {
+        error.Invalid => {
+            for (state.diagnostics.diagnostics.items) |diagnostic| {
+                diagnostic.print(&state, stderr) catch {};
+            }
+            return 1;
+        },
+        else => {
+            stderr.print("failed to preprocess tokens: {}\n", .{e}) catch {};
+            return 1;
+        },
+    };
 
-    const formatter = lib.ast.Formatter{ .state = state };
+    tokens.deinit(gpa);
+
+    var program = parseProgram(preprocessed.items, &state, stderr) orelse return 1;
+    preprocessed.deinit(gpa);
+    const result = lib.analysis.runAnalysis(&program, &state);
+
+    if (result == lib.analysis.AnalysisError.Invalid) {
+        for (state.diagnostics.diagnostics.items) |diagnostic| {
+            diagnostic.print(&state, stderr) catch {};
+        }
+
+        return 1;
+    }
+
+    const formatter = lib.ast.Formatter{ .state = &state };
     try formatter.formatProgram(
         &program,
         stdout,
@@ -72,26 +95,6 @@ fn createOutputDir(io: std.Io, stderr: *std.Io.Writer) bool {
         }
     };
     return true;
-}
-
-const PreprocessError = error{ CouldNotRun, Failed };
-fn preprocessSource(input_path: []const u8, alloc: std.mem.Allocator, io: std.Io, stderr: *std.Io.Writer) PreprocessError![]const u8 {
-    const res = std.process.run(alloc, io, .{ .argv = &[_][]const u8{ "gcc", "-E", "-P", input_path } }) catch |e| {
-        stderr.print("failed to run preprocessor: {}\n", .{e}) catch {};
-        return PreprocessError.CouldNotRun;
-    };
-
-    const is_success = switch (res.term) {
-        .exited => |code| code == 0,
-        else => false,
-    };
-
-    if (!is_success) {
-        stderr.print("GCC preprocess step failed:\n{s}", .{res.stderr}) catch {};
-        return PreprocessError.Failed;
-    }
-
-    return res.stdout;
 }
 
 fn lexTokens(file_id: lib.FileId, state: *lib.State, stderr: *std.Io.Writer) ?std.ArrayList(lib.Token) {
@@ -128,8 +131,8 @@ fn writeTokensToFile(io: std.Io, args: *const lib.CompilerArgs, file_buffer: []u
     }
 }
 
-fn parseProgram(tokens: []const lib.Token, file_id: lib.FileId, state: *lib.State, stderr: *std.Io.Writer) ?lib.ast.Program {
-    return lib.parse(tokens, file_id, state) catch |e| switch (e) {
+fn parseProgram(tokens: []const lib.Token, state: *lib.State, stderr: *std.Io.Writer) ?lib.ast.Program {
+    return lib.parse(tokens, state) catch |e| switch (e) {
         error.Invalid => {
             for (state.diagnostics.diagnostics.items) |diagnostic| {
                 diagnostic.print(state, stderr) catch {};

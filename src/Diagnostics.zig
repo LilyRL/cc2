@@ -28,7 +28,7 @@ pub const Store = struct {
         const diagnostic = Diagnostic{
             .stage = stage,
             .message = message,
-            .labels = &[_]Diagnostic.Label{},
+            .labels = &.{},
             .span = span,
         };
         try self.add(diagnostic);
@@ -48,7 +48,7 @@ span: Span,
 message: []const u8,
 labels: []const Label,
 
-pub const Stage = enum { lex, parse, resolve, typecheck, const_eval, codegen };
+pub const Stage = enum { preprocess, lex, parse, resolve, typecheck, const_eval, codegen };
 
 pub const Label = struct {
     span: Span,
@@ -133,6 +133,7 @@ pub fn print(self: *const Diagnostic, state: *const lib.State, out: *std.Io.Writ
     try out.writeAll(ansi.fg.bold.red);
 
     try out.writeAll(switch (self.stage) {
+        .preprocess => "error(preprocessing): ",
         .lex => "error(lexing): ",
         .parse => "error(parsing): ",
         .resolve => "error(resolving): ",
@@ -146,7 +147,7 @@ pub fn print(self: *const Diagnostic, state: *const lib.State, out: *std.Io.Writ
     try out.writeAll("\n");
     try out.writeAll(ansi.reset);
 
-    const file = state.files.get(self.span.file_id);
+    const file = state.files.get(self.span.source.file_id);
     try printSpan(out, self.span, file, ansi.fg.underline.red);
 
     for (self.labels) |label| {
@@ -159,23 +160,17 @@ pub fn print(self: *const Diagnostic, state: *const lib.State, out: *std.Io.Writ
 }
 
 test "binarySearch" {
-    const Expectation = struct {
-        items: []const usize,
-        needle: usize,
-        expected: usize,
-    };
-
-    const expectations = [_]Expectation{
-        .{ .items = &[5]usize{ 1, 2, 3, 4, 5 }, .needle = 3, .expected = 2 },
-        .{ .items = &[5]usize{ 1, 2, 3, 4, 5 }, .needle = 6, .expected = 4 },
-        .{ .items = &[5]usize{ 1, 2, 3, 4, 5 }, .needle = 0, .expected = 0 },
-        .{ .items = &[5]usize{ 1, 2, 3, 4, 5 }, .needle = 2, .expected = 1 },
-        .{ .items = &[5]usize{ 1, 2, 3, 4, 5 }, .needle = 4, .expected = 3 },
-        .{ .items = &[_]usize{ 0, 10, 25, 31, 44, 88, 100 }, .needle = 20, .expected = 1 },
-        .{ .items = &[_]usize{ 0, 10, 25, 31, 44, 88, 100 }, .needle = 30, .expected = 2 },
-        .{ .items = &[_]usize{ 0, 10, 25, 31, 44, 88, 100 }, .needle = 31, .expected = 3 },
-        .{ .items = &[_]usize{ 0, 10, 25, 31, 44, 88, 100 }, .needle = 50, .expected = 4 },
-        .{ .items = &[_]usize{ 0, 10, 25, 31, 44, 88, 100 }, .needle = 150, .expected = 6 },
+    const expectations = .{
+        .{ .items = &.{ 1, 2, 3, 4, 5 }, .needle = 3, .expected = 2 },
+        .{ .items = &.{ 1, 2, 3, 4, 5 }, .needle = 6, .expected = 4 },
+        .{ .items = &.{ 1, 2, 3, 4, 5 }, .needle = 0, .expected = 0 },
+        .{ .items = &.{ 1, 2, 3, 4, 5 }, .needle = 2, .expected = 1 },
+        .{ .items = &.{ 1, 2, 3, 4, 5 }, .needle = 4, .expected = 3 },
+        .{ .items = &.{ 0, 10, 25, 31, 44, 88, 100 }, .needle = 20, .expected = 1 },
+        .{ .items = &.{ 0, 10, 25, 31, 44, 88, 100 }, .needle = 30, .expected = 2 },
+        .{ .items = &.{ 0, 10, 25, 31, 44, 88, 100 }, .needle = 31, .expected = 3 },
+        .{ .items = &.{ 0, 10, 25, 31, 44, 88, 100 }, .needle = 50, .expected = 4 },
+        .{ .items = &.{ 0, 10, 25, 31, 44, 88, 100 }, .needle = 150, .expected = 6 },
     };
 
     for (expectations) |e| {

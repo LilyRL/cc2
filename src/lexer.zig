@@ -11,8 +11,8 @@ const Span = lib.Span;
 
 pub const Error = error{ Invalid, OutOfMemory };
 
-pub fn lex(input: []const u8, file_id: lib.FileId, state: *lib.State) Error!Lexer.TokenList {
-    var lexer = Lexer.new(input, file_id, state);
+pub fn lex(input: []const u8, source: lib.CodeSource, state: *lib.State) Error!Lexer.TokenList {
+    var lexer = Lexer.new(input, source, state);
     return lexer.run();
 }
 
@@ -32,6 +32,8 @@ pub const Token = struct {
     pub const Tag = union(enum) {
         ident: Identifier,
         literal: Constant,
+        directive: struct { name: Identifier, arguements: []u8 },
+        string: []u8,
 
         int,
         long,
@@ -180,7 +182,7 @@ const operators = std.StaticStringMap(Token.Tag).initComptime(.{
 });
 
 pub const Lexer = struct {
-    source: []const u8,
+    input: []const u8,
     current: usize,
     start: usize,
     tokens: TokenList,
@@ -188,14 +190,14 @@ pub const Lexer = struct {
     arena: std.mem.Allocator,
     identifiers: *Identifier.Interner,
     diagnostics: *lib.Diagnostics,
-    file_id: lib.FileId,
+    code_source: lib.CodeSource,
 
     const Self = @This();
     const TokenList = std.ArrayList(Token);
 
-    fn new(input: []const u8, file_id: lib.FileId, state: *lib.State) Self {
+    fn new(input: []const u8, code_source: lib.CodeSource, state: *lib.State) Self {
         return .{
-            .source = input,
+            .input = input,
             .current = 0,
             .start = 0,
             .tokens = TokenList.empty,
@@ -203,7 +205,7 @@ pub const Lexer = struct {
             .arena = state.arena,
             .identifiers = &state.identifiers,
             .diagnostics = &state.diagnostics,
-            .file_id = file_id,
+            .code_source = code_source,
         };
     }
 
@@ -237,7 +239,7 @@ pub const Lexer = struct {
     }
 
     fn newSpan(self: *Self, start: usize, end: usize) Span {
-        return Span.new(start, end, self.file_id);
+        return Span.new(start, end, self.code_source);
     }
 
     fn currentSpan(self: *Self) Span {
@@ -255,6 +257,14 @@ pub const Lexer = struct {
             try self.lexIdentOrKeyword();
         } else if (isDigit(char) or char == '.') {
             try self.lexNumber();
+        } else if (char == '#') {
+            try self.lexDirective();
+        } else if (char == '"') {
+            try self.lexString();
+        } else if (char == '/' and self.peek() == '/') {
+            try self.consumeComment();
+        } else if (char == '/' and self.peek() == '*') {
+            try self.consumeBlockComment();
         } else {
             try self.lexOperator();
         }
@@ -267,7 +277,7 @@ pub const Lexer = struct {
         }
 
         const span = self.newSpan(self.start, self.current);
-        const text = self.source[self.start..self.current];
+        const text = self.input[self.start..self.current];
 
         if (keywords.get(text)) |tag| {
             try self.pushToken(.{
@@ -347,7 +357,7 @@ pub const Lexer = struct {
             self.consumeWhile(isIdentifierBody);
         }
 
-        const suffix = self.source[suffix_start..self.current];
+        const suffix = self.input[suffix_start..self.current];
         const candidate_types = classify_number(suffix, is_decimal, is_float) catch |e| switch (e) {
             error.invalid_float_suffix => {
                 try self.addDiagnostic("invalid float suffix", self.newSpan(suffix_start, self.current));
@@ -368,7 +378,7 @@ pub const Lexer = struct {
 
     fn lexFloat(self: *Self, suffix_start: usize, ty: Constant.Type) Error!void {
         const span = self.newSpan(self.start, suffix_start);
-        const text = self.source[self.start..suffix_start];
+        const text = self.input[self.start..suffix_start];
 
         const constant = switch (ty) {
             .float => Constant{ .float = std.fmt.parseFloat(f32, text) catch {
@@ -389,7 +399,7 @@ pub const Lexer = struct {
     }
 
     fn lexInteger(self: *Self, suffix_start: usize, base: u8, candidate_types: []const Constant.Type) Error!void {
-        const digits = self.source[self.start..suffix_start];
+        const digits = self.input[self.start..suffix_start];
         const magnitude = std.fmt.parseInt(u128, digits, base) catch {
             try self.addDiagnostic("integer literal is too large", self.newSpan(self.start, suffix_start));
             return error.Invalid;
@@ -419,6 +429,160 @@ pub const Lexer = struct {
         try self.pushToken(.{ .span = literal_span, .tag = .{ .literal = constant.? } });
     }
 
+    fn lexDirective(self: *Self) Error!void {
+        const is_at_start_of_line = self.start == 0 or self.input[self.start - 1] == '\n';
+        if (!is_at_start_of_line) {
+            try self.addDiagnostic("directive must be at the start of a line", self.currentCharSpan());
+            return error.Invalid;
+        }
+
+        self.consumeWhile(isIdentifierBody);
+        const text = self.input[self.start..self.current];
+        const ident = try self.identifiers.intern(text);
+
+        const arg_start = self.current;
+        while (self.peek()) |c| {
+            switch (c) {
+                '\\' => {
+                    if (self.doublePeek() != null and self.doublePeek().? == '\n') {
+                        self.current += 2;
+                    } else {
+                        break;
+                    }
+                },
+                '/' => {
+                    if (self.doublePeek() != null and self.doublePeek().? == '/') {
+                        try self.consumeComment();
+                    } else if (self.doublePeek() != null and self.doublePeek().? == '*') {
+                        try self.consumeBlockComment();
+                    } else {
+                        break;
+                    }
+                },
+                else => {},
+            }
+
+            self.current += 1;
+        }
+
+        const span = self.newSpan(self.start, self.current);
+        const arguements = try self.arena.dupe(u8, self.input[arg_start..self.current]);
+        try self.pushToken(.{ .span = span, .tag = .{ .directive = .{ .name = ident, .arguements = arguements } } });
+    }
+
+    fn lexString(self: *Self) Error!void {
+        var out = std.ArrayList(u8).empty;
+        defer out.deinit(self.gpa);
+
+        while (self.peek()) |c| {
+            if (c == '"') {
+                self.current += 1;
+                const text = try self.arena.alloc(u8, out.items.len);
+                std.mem.copyForwards(u8, text, out.items);
+                const span = self.newSpan(self.start, self.current);
+                try self.pushToken(.{ .span = span, .tag = .{ .string = text } });
+                return;
+            } else if (c == '\n') {
+                try self.addDiagnostic("unterminated string literal", self.currentCharSpan());
+                return error.Invalid;
+            } else if (c == '\\') {
+                switch (self.input[self.current + 1]) {
+                    'x' => {
+                        self.current += 2;
+                        const value = try self.consumeHexDigits(u8, 2);
+                        try out.append(self.gpa, value);
+                    },
+                    'u' => {
+                        self.current += 2;
+                        const value = try self.consumeHexDigits(u16, 4);
+                        var buf: [2]u8 = undefined;
+
+                        _ = std.unicode.utf8Encode(value, &buf) catch |e| switch (e) {
+                            error.Utf8CannotEncodeSurrogateHalf => {
+                                try self.addDiagnostic("invalid unicode escape sequence. cannot encode surrogate half", self.currentCharSpan());
+                                return error.Invalid;
+                            },
+                            error.CodepointTooLarge => {
+                                try self.addDiagnostic("unicode codepoint is too large", self.currentCharSpan());
+                                return error.Invalid;
+                            },
+                        };
+
+                        try out.appendSlice(self.gpa, &buf);
+                    },
+                    'U' => {
+                        self.current += 2;
+                        const value = try self.consumeHexDigits(u32, 8);
+                        var buf: [4]u8 = undefined;
+
+                        _ = std.unicode.utf8Encode(@intCast(value), &buf) catch |e| switch (e) {
+                            error.Utf8CannotEncodeSurrogateHalf => {
+                                try self.addDiagnostic("invalid unicode escape sequence. cannot encode surrogate half", self.currentCharSpan());
+                                return error.Invalid;
+                            },
+                            error.CodepointTooLarge => {
+                                try self.addDiagnostic("unicode codepoint is too large", self.currentCharSpan());
+                                return error.Invalid;
+                            },
+                        };
+
+                        try out.appendSlice(self.gpa, &buf);
+                    },
+                    else => {
+                        const char_to_add: u8 = switch (self.input[self.current + 1]) {
+                            'a' => 7,
+                            'b' => 8,
+                            'e' => 0x1B,
+                            'f' => 0x0C,
+                            'n' => '\n',
+                            'r' => '\r',
+                            't' => '\t',
+                            'v' => 0x0B,
+                            '\\' => '\\',
+                            '\'' => '\'',
+                            '"' => '"',
+                            '?' => '?',
+                            else => {
+                                try self.addDiagnostic("invalid escape sequence", self.currentCharSpan());
+                                return error.Invalid;
+                            },
+                        };
+
+                        self.current += 2;
+                        try out.append(self.gpa, char_to_add);
+                    },
+                }
+            } else {
+                self.current += 1;
+            }
+        }
+
+        try self.addDiagnostic("unterminated string literal", self.currentCharSpan());
+        return error.Invalid;
+    }
+
+    fn consumeHexDigits(self: *Self, T: type, comptime n: usize) Error!T {
+        var hex_digits: [n]u8 = undefined;
+        for (0..n) |i| {
+            if (self.peek()) |digit| {
+                if (std.ascii.isHex(digit)) {
+                    hex_digits[i] = digit;
+                    self.current += 1;
+                } else {
+                    try self.diagnostics.*.addMessage(.lex, "expected hex digit", self.currentCharSpan());
+                    return Error.Invalid;
+                }
+            } else {
+                try self.diagnostics.*.addMessage(.lex, "expected hex digit", self.currentCharSpan());
+                return Error.Invalid;
+            }
+        }
+
+        return std.fmt.parseInt(T, hex_digits[0..], 16) catch {
+            unreachable;
+        };
+    }
+
     fn lexOperator(self: *Self) Error!void {
         inline for (1..4) |n| {
             const length = 4 - n;
@@ -430,13 +594,36 @@ pub const Lexer = struct {
         }
 
         self.current = self.start + 1;
-        try self.unexpectedCharacter(self.source[self.start]);
+        try self.unexpectedCharacter(self.input[self.start]);
         return error.Invalid;
     }
 
     fn operatorAt(self: *Self, comptime length: usize) ?Token.Tag {
-        const text = self.source[self.start..@min(self.start + length, self.source.len)];
+        const text = self.input[self.start..@min(self.start + length, self.input.len)];
         return operators.get(text);
+    }
+
+    fn consumeBlockComment(self: *Self) Error!void {
+        self.current += 1;
+        while (self.peek()) |c| {
+            if (c == '*' and self.doublePeek() == '/') {
+                self.current += 2;
+                return;
+            }
+            self.current += 1;
+        }
+
+        try self.addDiagnostic("unterminated block comment", self.currentCharSpan());
+        return error.Invalid;
+    }
+
+    fn consumeComment(self: *Self) Error!void {
+        while (self.peek()) |c| {
+            if (c == '\n') {
+                return;
+            }
+            self.current += 1;
+        }
     }
 
     fn consumeChar(self: *Self, expected: u8) bool {
@@ -478,27 +665,30 @@ pub const Lexer = struct {
         return consumed;
     }
 
-    fn currentChar(self: *Self) ?u8 {
-        if (self.current >= self.source.len) {
+    fn peek(self: *Self) ?u8 {
+        if (self.current >= self.input.len) {
             return null;
         }
-        return self.source[self.current];
+        return self.input[self.current];
     }
 
-    fn peek(self: *Self) ?u8 {
-        return self.currentChar();
+    fn doublePeek(self: *Self) ?u8 {
+        if (self.current + 1 >= self.input.len) {
+            return null;
+        }
+        return self.input[self.current + 1];
     }
 
     fn isFractionSeparator(self: *Self) bool {
-        return self.current + 1 < self.source.len and
-            self.source[self.current] == '.';
+        return self.current + 1 < self.input.len and
+            self.input[self.current] == '.';
     }
 
     fn next(self: *Self) ?u8 {
-        if (self.current >= self.source.len) {
+        if (self.current >= self.input.len) {
             return null;
         }
-        const c = self.source[self.current];
+        const c = self.input[self.current];
         self.current += 1;
         return c;
     }

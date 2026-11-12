@@ -12,8 +12,8 @@ const sliceContains = lib.utils.sliceContains;
 pub const Error = error{ Invalid, OutOfMemory };
 const MAX_SPECIFIERS_IN_TYPE = 3;
 
-pub fn parse(tokens: []const Token, file_id: lib.FileId, state: *lib.State) Error!ast.Program {
-    var parser = Parser.new(tokens, file_id, state);
+pub fn parse(tokens: []const Token, state: *lib.State) Error!ast.Program {
+    var parser = Parser.new(tokens, state);
     return parser.run();
 }
 
@@ -23,20 +23,18 @@ const Parser = struct {
     arena: std.mem.Allocator,
     gpa: std.mem.Allocator,
     diagnostics: *lib.Diagnostics,
-    file_id: lib.FileId,
     identifiers: *lib.Identifier.Interner,
     compiler_state: *lib.State,
 
     const Self = @This();
 
-    fn new(tokens: []const Token, file_id: lib.FileId, state: *lib.State) Self {
+    fn new(tokens: []const Token, state: *lib.State) Self {
         return Self{
             .tokens = tokens,
             .i = 0,
             .arena = state.arena,
             .gpa = state.gpa,
             .diagnostics = &state.diagnostics,
-            .file_id = file_id,
             .identifiers = &state.identifiers,
             .compiler_state = state,
         };
@@ -56,13 +54,13 @@ const Parser = struct {
     }
 
     fn parseStmt(self: *Self) Error!*Stmt {
-        const start = (try self.peekOrError()).span.start;
+        const start = (try self.peekOrError()).span;
         if (self.next()) |token| {
             switch (token.tag) {
                 .open_brace => {
                     self.goBack();
                     const block = try self.parseBlock();
-                    const span = self.newSpan(start, self.prev().span.end);
+                    const span = start.join(self.prev().span);
                     return self.newStmt(.{ .compound = block }, span);
                 },
                 .ident => {
@@ -72,9 +70,9 @@ const Parser = struct {
                             const name = try self.consumeIdent();
                             _ = self.next();
                             const body = try self.parseStmt();
-                            const span = self.newSpan(start, body.span.end);
+                            const span = start.join(body.span);
 
-                            return self.newStmt(.{ .label = .{ .name = name, .body = body } }, span);
+                            return self.newStmt(.{ .label = .{ .name = name, .stmt = body } }, span);
                         }
                     }
 
@@ -86,7 +84,7 @@ const Parser = struct {
                 .goto => {
                     const name = try self.consumeIdent();
                     try self.consume(.semicolon);
-                    const span = self.newSpan(start, self.prev().span.end);
+                    const span = start.join(self.prev().span);
                     return self.newStmt(.{ .goto = name }, span);
                 },
                 .@"if" => {
@@ -100,8 +98,8 @@ const Parser = struct {
                     else
                         null;
 
-                    const end = self.prev().span.end;
-                    const span = self.newSpan(start, end);
+                    const end = self.prev().span;
+                    const span = start.join(end);
                     return self.newStmt(.{ .@"if" = .{ .cond = cond, .if_true = if_true, .if_false = if_false } }, span);
                 },
                 .@"return" => {
@@ -111,7 +109,7 @@ const Parser = struct {
                     else
                         try self.parseExpr(0);
                     try self.consume(.semicolon);
-                    const span = self.newSpan(start, self.prev().span.end);
+                    const span = start.join(self.prev().span);
                     return self.newStmt(.{ .@"return" = return_val }, span);
                 },
                 .semicolon => {
@@ -119,12 +117,12 @@ const Parser = struct {
                 },
                 .@"break" => {
                     try self.consume(.semicolon);
-                    const span = self.newSpan(start, self.prev().span.end);
+                    const span = start.join(self.prev().span);
                     return self.newStmt(.{ .@"break" = null }, span);
                 },
                 .@"continue" => {
                     try self.consume(.semicolon);
-                    const span = self.newSpan(start, self.prev().span.end);
+                    const span = start.join(self.prev().span);
                     return self.newStmt(.{ .@"continue" = null }, span);
                 },
                 .@"while" => {
@@ -132,7 +130,7 @@ const Parser = struct {
                     const cond = try self.parseExpr(0);
                     try self.consume(.close_paren);
                     const body = try self.parseStmt();
-                    const span = self.newSpan(start, self.prev().span.end);
+                    const span = start.join(self.prev().span);
                     return self.newStmt(.{
                         .@"while" = .{
                             .cond = cond,
@@ -149,7 +147,7 @@ const Parser = struct {
                     try self.consume(.close_paren);
                     try self.consume(.semicolon);
 
-                    const span = self.newSpan(start, self.prev().span.end);
+                    const span = start.join(self.prev().span);
                     return self.newStmt(.{
                         .do_while = .{
                             .cond = cond,
@@ -167,7 +165,7 @@ const Parser = struct {
                     try self.consume(.close_paren);
 
                     const body = try self.parseStmt();
-                    const span = self.newSpan(start, self.prev().span.end);
+                    const span = start.join(self.prev().span);
 
                     return self.newStmt(.{
                         .@"for" = .{
@@ -184,7 +182,7 @@ const Parser = struct {
                     const value = try self.parseExpr(0);
                     try self.consume(.close_paren);
                     const body = try self.parseStmt();
-                    const span = self.newSpan(start, self.prev().span.end);
+                    const span = start.join(self.prev().span);
 
                     return self.newStmt(.{
                         .@"switch" = .{
@@ -201,29 +199,29 @@ const Parser = struct {
                 .case => {
                     const constant = try self.consumeLiteral();
                     try self.consume(.colon);
-                    const header_end = self.prev().span.end;
+                    const header_end = self.prev().span;
                     const stmt = try self.parseStmt();
-                    const span = self.newSpan(start, stmt.span.end);
+                    const span = start.join(stmt.span);
 
                     return self.newStmt(.{
                         .case = .{
                             .value = constant,
                             .stmt = stmt,
-                            .header_span = self.newSpan(start, header_end),
+                            .header_span = start.join(header_end),
                             .label = try self.identifiers.random("case"),
                         },
                     }, span);
                 },
                 .default => {
                     try self.consume(.colon);
-                    const header_end = self.prev().span.end;
+                    const header_end = self.prev().span;
                     const stmt = try self.parseStmt();
-                    const span = self.newSpan(start, stmt.span.end);
+                    const span = start.join(stmt.span);
 
                     return self.newStmt(.{
                         .default_case = .{
                             .stmt = stmt,
-                            .header_span = self.newSpan(start, header_end),
+                            .header_span = start.join(header_end),
                             .label = try self.identifiers.random("default_case"),
                         },
                     }, span);
@@ -276,7 +274,7 @@ const Parser = struct {
     }
 
     fn parseDeclaration(self: *Self) Error!ast.Declaration {
-        const start = (try self.peekOrError()).span.start;
+        const start = (try self.peekOrError()).span;
         const meta = try self.consumeTypeAndStorageClass();
         const name_span = (try self.peekOrError()).span;
         const name = try self.consumeIdent();
@@ -290,7 +288,7 @@ const Parser = struct {
                 }
 
                 try self.consume(.semicolon);
-                const span = self.newSpan(start, self.prev().span.end);
+                const span = start.join(self.prev().span);
 
                 return ast.Declaration{ .variable = .{ .init = init, .name = name, .span = span, .storage_class = meta.storage_class, .ty = meta.ty } };
             },
@@ -307,7 +305,7 @@ const Parser = struct {
                     try self.consume(.semicolon);
                 }
 
-                const span = self.newSpan(start, self.prev().span.end);
+                const span = start.join(self.prev().span);
 
                 return ast.Declaration{ .function = .{
                     .name = name,
@@ -337,7 +335,7 @@ const Parser = struct {
                 const mhs = try self.parseExpr(0);
                 try self.consume(.colon);
                 const rhs = try self.parseExpr(CONDITIONAL_PRECEDENCE);
-                const span = self.newSpan(lhs.span.start, rhs.span.end);
+                const span = lhs.span.join(rhs.span);
                 lhs = try self.newExpr(.{ .conditional = .{ .cond = lhs, .if_true = mhs, .if_false = rhs } }, span);
             } else if (tokenToBinaryOperator(peeked)) |op| {
                 if (binopPrecedence(op) < min_precidence) {
@@ -351,11 +349,11 @@ const Parser = struct {
                     lhs = try self.compoundAssign(op, lhs, rhs);
                 } else if (op == .assign) {
                     const rhs = try self.parseExpr(binopPrecedence(op));
-                    const span = self.newSpan(lhs.span.start, rhs.span.end);
+                    const span = lhs.span.join(rhs.span);
                     lhs = try self.newExpr(.{ .assignment = .{ .target = lhs, .value = rhs } }, span);
                 } else {
                     const rhs = try self.parseExpr(binopPrecedence(op) + 1);
-                    const span = self.newSpan(lhs.span.start, rhs.span.end);
+                    const span = lhs.span.join(rhs.span);
                     lhs = try self.newExpr(.{ .binary = .{ .op = op, .lhs = lhs, .rhs = rhs } }, span);
                 }
             } else {
@@ -377,7 +375,7 @@ const Parser = struct {
                         _ = try self.nextOrError();
                         const args = try self.parseArguementList();
                         try self.consume(.close_paren);
-                        const span = self.newSpan(next_token.span.start, self.prev().span.end);
+                        const span = next_token.span.join(self.prev().span);
 
                         expr = try self.newExpr(.{ .call = .{ .args = args, .name = i } }, span);
                     } else {
@@ -388,20 +386,20 @@ const Parser = struct {
                 }
             },
             .open_paren => {
-                const open = next_token.span.start;
+                const open = next_token.span;
 
                 var expr: *Expr = undefined;
                 if (self.isTypeNext()) {
                     const ty = try self.consumeType();
                     try self.consume(.close_paren);
                     const inner_expr = try self.parseExpr(0);
-                    const close = self.prev().span.end;
-                    expr = try self.newExpr(.{ .cast = .{ .target_type = ty, .expr = inner_expr } }, self.newSpan(open, close));
+                    const close = self.prev().span;
+                    expr = try self.newExpr(.{ .cast = .{ .target_type = ty, .expr = inner_expr } }, open.join(close));
                 } else {
                     const inner_expr = try self.parseExpr(0);
                     try self.consume(.close_paren);
-                    const close = self.prev().span.end;
-                    inner_expr.span = self.newSpan(open, close);
+                    const close = self.prev().span;
+                    inner_expr.span = open.join(close);
                     expr = inner_expr;
                 }
 
@@ -452,7 +450,7 @@ const Parser = struct {
     }
 
     fn consumeTypeAndStorageClass(self: *Self) Error!TypeAndStorageClass {
-        const start = self.currentSpan().start;
+        const start = self.currentSpan();
         var num_specifiers: usize = 0;
         var specifiers: [MAX_SPECIFIERS_IN_TYPE + 1]Specifier = undefined;
 
@@ -460,7 +458,7 @@ const Parser = struct {
             const specifier = tokenToSpecifier(peeked.tag) orelse break;
 
             if (num_specifiers >= (MAX_SPECIFIERS_IN_TYPE + 1)) {
-                self.addDiagnostic("too many specifiers for a type. no valid type has this many specifiers", self.newSpan(start, peeked.span.end));
+                self.addDiagnostic("too many specifiers for a type. no valid type has this many specifiers", start.join(peeked.span));
                 return Error.Invalid;
             }
 
@@ -470,7 +468,7 @@ const Parser = struct {
             _ = self.next();
         }
 
-        const span = self.newSpan(start, self.currentSpan().end);
+        const span = start.join(self.currentSpan());
         return self.parseTypeAndStorageClass(specifiers[0..num_specifiers], span);
     }
 
@@ -521,16 +519,16 @@ const Parser = struct {
     }
 
     fn prefixIncDec(self: *Self, op: ast.IncDec) Error!*Expr {
-        const start = self.currentSpan().start;
+        const start = self.currentSpan();
         const expr = try self.parseAtom();
-        const span = self.newSpan(start, expr.span.end);
+        const span = start.join(expr.span);
         return self.newExpr(.{ .prefix = .{ .op = op, .expr = expr } }, span);
     }
 
     fn unary(self: *Self, operator: ast.UnaryOperator) Error!*Expr {
-        const start = self.currentSpan().start;
+        const start = self.currentSpan();
         const expr = try self.parseAtom();
-        const span = self.newSpan(start, expr.span.end);
+        const span = start.join(expr.span);
         return self.newExpr(.{ .unary = .{ .op = operator, .expr = expr } }, span);
     }
 
@@ -546,7 +544,7 @@ const Parser = struct {
 
             _ = self.next();
 
-            const span = self.newSpan(expr.span.start, tok.span.end);
+            const span = expr.span.join(tok.span);
             new_expr = try self.newExpr(.{ .postfix = .{ .op = op, .expr = new_expr } }, span);
         }
 
@@ -585,7 +583,7 @@ const Parser = struct {
 
                 const ty = try self.consumeType();
                 const name = try self.consumeIdent();
-                const span = self.newSpan(peeked.span.start, self.currentSpan().end);
+                const span = peeked.span.join(self.currentSpan());
                 try params.append(self.gpa, .{ .span = span, .name = name, .ty = ty });
 
                 i += 1;
@@ -707,7 +705,7 @@ const Parser = struct {
             else => std.debug.panic("invalid compound assign operator: {}", .{op}),
         };
 
-        const span = self.newSpan(target.span.start, value.span.end);
+        const span = target.span.join(value.span);
         const binary_expr = try self.newExpr(.{ .binary = .{ .op = lowered_op, .lhs = target, .rhs = value } }, span);
         return self.newExpr(.{ .assignment = .{ .target = target, .value = binary_expr } }, span);
     }
@@ -784,7 +782,7 @@ const Parser = struct {
     }
 
     fn consumeType(self: *Self) Error!lib.types.Type {
-        const start = self.currentSpan().start;
+        const start = self.currentSpan();
         var num_specifiers: usize = 0;
         var specifiers: [MAX_SPECIFIERS_IN_TYPE]Specifier = undefined;
 
@@ -792,12 +790,12 @@ const Parser = struct {
             const specifier = tokenToSpecifier(peeked.tag) orelse break;
 
             if (specifier == .static or specifier == .@"extern") {
-                self.addDiagnostic("storage class specifiers are not supported here", self.newSpan(start, peeked.span.end));
+                self.addDiagnostic("storage class specifiers are not supported here", start.join(peeked.span));
                 return Error.Invalid;
             }
 
             if (num_specifiers >= MAX_SPECIFIERS_IN_TYPE) {
-                self.addDiagnostic("too many specifiers for a type. no valid type has this many specifiers", self.newSpan(start, self.currentSpan().end));
+                self.addDiagnostic("too many specifiers for a type. no valid type has this many specifiers", start.join(self.currentSpan()));
                 return Error.Invalid;
             }
 
@@ -807,7 +805,7 @@ const Parser = struct {
             _ = self.next();
         }
 
-        const span = self.newSpan(start, self.currentSpan().end);
+        const span = start.join(self.currentSpan());
         return self.parseTypeList(specifiers[0..num_specifiers], span);
     }
 
@@ -893,22 +891,13 @@ const Parser = struct {
         if (self.current()) |curr| {
             return curr.span;
         } else {
-            const last_span = self.tokens[self.tokens.len - 1].span;
-            return self.newSpan(last_span.end - 1, last_span.end);
+            return self.currentCharSpan();
         }
     }
 
     fn currentCharSpan(self: *Self) lib.Span {
         const span = self.currentSpan();
-        return self.newSpan(span.end - 1, span.end);
-    }
-
-    fn newSpan(self: *Self, start: usize, end: usize) lib.Span {
-        return lib.Span{
-            .file_id = self.file_id,
-            .start = start,
-            .end = end,
-        };
+        return lib.Span.new(span.end - 1, span.end, span.source);
     }
 
     fn addExpectedTokenDiagnostic(self: *Self, expected: Token.Tag) void {

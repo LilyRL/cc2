@@ -6,5 +6,6 @@ tmp/
 book.pdf
 .zig-cache
 zig-out
+zig-pkg
 output
 test.c

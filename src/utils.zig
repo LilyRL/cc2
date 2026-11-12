@@ -1,5 +1,7 @@
 const std = @import("std");
 
+pub const TokenConsumer = @import("TokenConsumer.zig");
+
 pub fn strcmp(a: []const u8, b: []const u8) bool {
     std.mem.eql(u8, a, b);
 }
