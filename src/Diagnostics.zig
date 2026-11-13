@@ -48,7 +48,7 @@ span: Span,
 message: []const u8,
 labels: []const Label,
 
-pub const Stage = enum { preprocess, lex, parse, resolve, typecheck, const_eval, codegen };
+pub const Stage = enum { preprocess, lex, parse, resolve, analysis, typecheck, const_eval, codegen };
 
 pub const Label = struct {
     span: Span,
@@ -56,7 +56,7 @@ pub const Label = struct {
 };
 
 // returns the index of the last entry <= needle
-pub fn binarySearch(items: []const usize, needle: usize) usize {
+fn binarySearch(items: []const usize, needle: usize) usize {
     if (items.len == 0) return 0;
 
     var min: usize = 0;
@@ -138,6 +138,7 @@ pub fn print(self: *const Diagnostic, state: *const lib.State, out: *std.Io.Writ
         .parse => "error(parsing): ",
         .resolve => "error(resolving): ",
         .typecheck => "error(typechecking): ",
+        .analysis => "error(analysis): ",
         .const_eval => "error(const evaluation): ",
         .codegen => "error(code generation): ",
     });
@@ -157,4 +158,24 @@ pub fn print(self: *const Diagnostic, state: *const lib.State, out: *std.Io.Writ
     }
 
     try out.writeAll("\n\n");
+}
+
+test "binarySearch" {
+    const expectations = .{
+        .{ .items = &.{ 1, 2, 3, 4, 5 }, .needle = 3, .expected = 2 },
+        .{ .items = &.{ 1, 2, 3, 4, 5 }, .needle = 6, .expected = 4 },
+        .{ .items = &.{ 1, 2, 3, 4, 5 }, .needle = 0, .expected = 0 },
+        .{ .items = &.{ 1, 2, 3, 4, 5 }, .needle = 2, .expected = 1 },
+        .{ .items = &.{ 1, 2, 3, 4, 5 }, .needle = 4, .expected = 3 },
+        .{ .items = &.{ 0, 10, 25, 31, 44, 88, 100 }, .needle = 20, .expected = 1 },
+        .{ .items = &.{ 0, 10, 25, 31, 44, 88, 100 }, .needle = 30, .expected = 2 },
+        .{ .items = &.{ 0, 10, 25, 31, 44, 88, 100 }, .needle = 31, .expected = 3 },
+        .{ .items = &.{ 0, 10, 25, 31, 44, 88, 100 }, .needle = 50, .expected = 4 },
+        .{ .items = &.{ 0, 10, 25, 31, 44, 88, 100 }, .needle = 150, .expected = 6 },
+    };
+
+    for (expectations) |e| {
+        const result = binarySearch(e.items, e.needle);
+        try std.testing.expectEqual(e.expected, result);
+    }
 }

@@ -7,7 +7,37 @@ const Type = lib.types.Type;
 const Span = lib.Span;
 const StorageClass = lib.types.StorageClass;
 
-pub const Program = struct { declarations: []Declaration };
+pub const Program = struct {
+    declarations: []Declaration,
+
+    const FuncIter = struct {
+        program: *Program,
+        remaining: []Declaration,
+
+        pub fn next(self: *FuncIter) ?*FunctionDeclaration {
+            while (self.remaining.len != 0) {
+                switch (self.remaining[0]) {
+                    .function => |*f| {
+                        self.remaining = self.remaining[1..];
+                        return f;
+                    },
+                    .variable => {
+                        self.remaining = self.remaining[1..];
+                    },
+                }
+            }
+
+            return null;
+        }
+    };
+
+    pub fn functionIter(self: *Program) FuncIter {
+        return .{
+            .program = self,
+            .remaining = self.declarations,
+        };
+    }
+};
 
 pub const IncDec = enum { increment, decrement };
 pub const UnaryOperator = enum { bitwise_not, negate, not };
@@ -364,11 +394,11 @@ pub const Formatter = struct {
             .@"while" => |w| {
                 try writer.writeAll("while (");
                 try self.formatExpression(w.cond, writer);
-                try writer.writeAll(") \n");
+                try writer.print(") [{s}]: \n", .{self.state.identifiers.get(w.label).?});
                 try self.formatStatement(w.body, writer, indentation);
             },
             .do_while => |d| {
-                try writer.writeAll("do \n");
+                try writer.print("do [{s}]: \n", .{self.state.identifiers.get(d.label).?});
                 try self.formatStatement(d.body, writer, indentation);
                 try writer.writeAll(" while (");
                 try self.formatExpression(d.cond, writer);
@@ -393,13 +423,13 @@ pub const Formatter = struct {
                 if (f.post) |post| {
                     try self.formatExpression(post, writer);
                 }
-                try writer.writeAll(") \n");
+                try writer.print(") [{s}]: \n", .{self.state.identifiers.get(f.label).?});
                 try self.formatStatement(f.body, writer, indentation);
             },
             .@"switch" => |s| {
                 try writer.writeAll("switch (");
                 try self.formatExpression(s.value, writer);
-                try writer.writeAll(") \n");
+                try writer.print(") [{s}]: \n", .{self.state.identifiers.get(s.label).?});
                 try self.formatStatement(s.body, writer, indentation);
             },
             .case => |c| {

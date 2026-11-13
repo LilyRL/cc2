@@ -79,7 +79,7 @@ pub fn main(init: std.process.Init) !u8 {
 
     const result = lib.analysis.runAnalysis(&program, &state);
 
-    if (result == lib.analysis.AnalysisError.Invalid) {
+    if (result == lib.analysis.Error.Invalid) {
         for (state.diagnostics.diagnostics.items) |diagnostic| {
             diagnostic.print(&state, stderr) catch {};
         }
