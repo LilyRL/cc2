@@ -191,7 +191,7 @@ pub const Formatter = struct {
             .cast => |c| {
                 try writer.writeAll("(");
                 try self.formatExpression(c.expr, writer);
-                try writer.print(") as {}", .{c.target_type});
+                try writer.print(") as {}", .{std.meta.activeTag(c.target_type)});
             },
             .unary => |u| {
                 try writer.writeAll("(");

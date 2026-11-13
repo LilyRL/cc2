@@ -706,7 +706,7 @@ const Parser = struct {
         };
 
         const span = target.span.join(value.span);
-        const binary_expr = try self.newExpr(.{ .binary = .{ .op = lowered_op, .lhs = target, .rhs = value } }, span);
+        const binary_expr = try self.newExpr(.{ .binary = .{ .op = lowered_op, .lhs = try self.newExpr(target.tag, target.span), .rhs = value } }, span);
         return self.newExpr(.{ .assignment = .{ .target = target, .value = binary_expr } }, span);
     }
 

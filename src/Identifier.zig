@@ -55,23 +55,34 @@ pub const Interner = struct {
     }
 
     pub fn random(self: *Interner, s: []const u8) lib.AllocError!Identifier {
-        const CHARS: *const [62]u8 = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+        const N: usize = 62;
+        const CHARS: *const [N]u8 = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
         var n = try self.randId(s);
         var output_len: usize = 0;
         var output: [10]u8 = undefined;
 
+        if (n == 0) {
+            output[0] = '0';
+            output_len = 1;
+        }
+
         while (n != 0) {
-            const q = n % 62;
-            n /= 62;
+            const q = n % N;
+            n /= N;
 
             output[output_len] = CHARS[q];
             output_len += 1;
         }
 
-        const buf = try self.arena.alloc(u8, s.len + output_len);
+        const buf = try self.arena.alloc(u8, s.len + output_len + 1);
         std.mem.copyForwards(u8, buf, s);
-        std.mem.copyForwards(u8, buf[s.len..], output[0..output_len]);
+        buf[s.len] = '.';
+        std.mem.copyForwards(u8, buf[s.len + 1 ..], output[0..output_len]);
+
+        if (self.str_to_id.get(buf)) |id| {
+            return raw(id);
+        }
 
         const id: u32 = @intCast(self.str_to_id.count());
         try self.str_to_id.put(self.gpa, buf, id);
