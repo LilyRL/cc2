@@ -56,7 +56,7 @@ pub const Label = struct {
 };
 
 // returns the index of the last entry <= needle
-fn binarySearch(items: []const usize, needle: usize) usize {
+pub fn binarySearch(items: []const usize, needle: usize) usize {
     if (items.len == 0) return 0;
 
     var min: usize = 0;
@@ -157,24 +157,4 @@ pub fn print(self: *const Diagnostic, state: *const lib.State, out: *std.Io.Writ
     }
 
     try out.writeAll("\n\n");
-}
-
-test "binarySearch" {
-    const expectations = .{
-        .{ .items = &.{ 1, 2, 3, 4, 5 }, .needle = 3, .expected = 2 },
-        .{ .items = &.{ 1, 2, 3, 4, 5 }, .needle = 6, .expected = 4 },
-        .{ .items = &.{ 1, 2, 3, 4, 5 }, .needle = 0, .expected = 0 },
-        .{ .items = &.{ 1, 2, 3, 4, 5 }, .needle = 2, .expected = 1 },
-        .{ .items = &.{ 1, 2, 3, 4, 5 }, .needle = 4, .expected = 3 },
-        .{ .items = &.{ 0, 10, 25, 31, 44, 88, 100 }, .needle = 20, .expected = 1 },
-        .{ .items = &.{ 0, 10, 25, 31, 44, 88, 100 }, .needle = 30, .expected = 2 },
-        .{ .items = &.{ 0, 10, 25, 31, 44, 88, 100 }, .needle = 31, .expected = 3 },
-        .{ .items = &.{ 0, 10, 25, 31, 44, 88, 100 }, .needle = 50, .expected = 4 },
-        .{ .items = &.{ 0, 10, 25, 31, 44, 88, 100 }, .needle = 150, .expected = 6 },
-    };
-
-    for (expectations) |e| {
-        const result = binarySearch(e.items, e.needle);
-        try std.testing.expectEqual(e.expected, result);
-    }
 }

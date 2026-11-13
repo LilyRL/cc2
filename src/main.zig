@@ -66,21 +66,34 @@ pub fn main(init: std.process.Init) !u8 {
 
     var program = parseProgram(preprocessed.items, &state, stderr) orelse return 1;
     preprocessed.deinit(gpa);
+
+    if (args.parse_only) {
+        const formatter = lib.ast.Formatter{ .state = &state };
+        try formatter.formatProgram(
+            &program,
+            stdout,
+        );
+
+        return 0;
+    }
+
     const result = lib.analysis.runAnalysis(&program, &state);
 
     if (result == lib.analysis.AnalysisError.Invalid) {
         for (state.diagnostics.diagnostics.items) |diagnostic| {
             diagnostic.print(&state, stderr) catch {};
         }
-
-        return 1;
     }
 
-    const formatter = lib.ast.Formatter{ .state = &state };
-    try formatter.formatProgram(
-        &program,
-        stdout,
-    );
+    if (args.validate_only) {
+        const formatter = lib.ast.Formatter{ .state = &state };
+        try formatter.formatProgram(
+            &program,
+            stdout,
+        );
+
+        return 0;
+    }
 
     return 0;
 }

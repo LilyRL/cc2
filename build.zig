@@ -62,11 +62,15 @@ pub fn build(b: *std.Build) void {
     // command itself, like this: `zig build run -- arg1 arg2 etc`
     run_cmd.addPassthruArgs();
 
-    // Creates an executable that will run `test` blocks from the provided module.
-    // Here `mod` needs to define a target, which is why earlier we made sure to
-    // set the releative field.
+    const tests_mod = b.createModule(.{
+        .root_source_file = b.path("tests/root.zig"),
+        .target = target,
+        .imports = &.{
+            .{ .name = "cc2", .module = mod },
+        },
+    });
     const mod_tests = b.addTest(.{
-        .root_module = mod,
+        .root_module = tests_mod,
     });
 
     // A run step that will run the test executable.

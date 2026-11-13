@@ -130,7 +130,7 @@ fn consumeLiteral(self: *Self) Error!lib.Constant {
     }
 }
 
-fn nextOrError(self: *Self) Error!Token {
+pub fn nextOrError(self: *Self) Error!Token {
     return self.next() orelse {
         try self.addDiagnostic("unexpected end of file", self.eofSpan());
         return Error.Invalid;

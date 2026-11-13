@@ -4,6 +4,7 @@ const Io = std.Io;
 pub const Constant = @import("constant.zig").Constant;
 pub const Identifier = @import("Identifier.zig");
 pub const Diagnostic = @import("Diagnostics.zig");
+pub const diagnostics = @import("Diagnostics.zig");
 pub const CompilerArgs = @import("args.zig");
 pub const Diagnostics = Diagnostic.Store;
 pub const File = @import("file.zig");
@@ -61,6 +62,8 @@ pub const State = struct {
     pub const OpenFileError = AllocError || std.Io.Reader.Error || std.Io.File.OpenError || std.Io.File.LengthError;
     pub fn openFile(self: *State, path: []const u8, io: std.Io) OpenFileError!FileId {
         const canonical_path = try std.fs.path.resolveAlloc(self.gpa, &.{path});
+        defer self.gpa.free(canonical_path);
+
         if (self.files.path_to_id.get(canonical_path)) |id| {
             return id;
         }

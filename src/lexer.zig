@@ -262,7 +262,7 @@ pub const Lexer = struct {
         } else if (char == '"') {
             try self.lexString();
         } else if (char == '/' and self.peek() == '/') {
-            try self.consumeComment();
+            self.consumeComment();
         } else if (char == '/' and self.peek() == '*') {
             try self.consumeBlockComment();
         } else {
@@ -296,23 +296,33 @@ pub const Lexer = struct {
     fn lexNumber(self: *Self) Error!void {
         self.current = self.current - 1;
 
-        if (self.peek() != null) {
-            switch (self.peek().?) {
-                'x', 'X', 'o', 'O', 'b', 'B' => {
-                    const base: u8 = switch (self.next().?) {
-                        'x', 'X' => 16,
-                        'o', 'O' => 8,
-                        'b', 'B' => 2,
-                        else => unreachable,
-                    };
+        if (self.current + 1 < self.input.len and self.input[self.current] == '0') {
+            const base: ?u8 = switch (self.input[self.current + 1]) {
+                'x', 'X' => 16,
+                'o', 'O' => 8,
+                'b', 'B' => 2,
+                else => null,
+            };
 
-                    self.consumeWhile(isDigit);
-                    const suffix_start = self.current;
+            if (base) |radix| {
+                self.current += 2;
+                const digits_start = self.current;
+                const digit_predicate: *const fn (u8) bool = switch (radix) {
+                    16 => std.ascii.isHex,
+                    8 => isOctalDigit,
+                    2 => isBinaryDigit,
+                    else => unreachable,
+                };
 
-                    const candidate_types = try self.consumeSuffix(false, false);
-                    return self.lexInteger(suffix_start, base, candidate_types);
-                },
-                else => {},
+                self.consumeWhile(digit_predicate);
+                if (self.current == digits_start) {
+                    try self.addDiagnostic("expected digits after integer prefix", self.currentCharSpan());
+                    return error.Invalid;
+                }
+
+                const suffix_start = self.current;
+                const candidate_types = try self.consumeSuffix(false, false);
+                return self.lexInteger(digits_start, suffix_start, radix, candidate_types);
             }
         }
 
@@ -346,7 +356,7 @@ pub const Lexer = struct {
         if (is_float) {
             return self.lexFloat(suffix_start, candidate_types[0]); // always only one candidate float type
         } else {
-            return self.lexInteger(suffix_start, 10, candidate_types);
+            return self.lexInteger(self.start, suffix_start, 10, candidate_types);
         }
     }
 
@@ -398,8 +408,8 @@ pub const Lexer = struct {
         });
     }
 
-    fn lexInteger(self: *Self, suffix_start: usize, base: u8, candidate_types: []const Constant.Type) Error!void {
-        const digits = self.input[self.start..suffix_start];
+    fn lexInteger(self: *Self, digits_start: usize, suffix_start: usize, base: u8, candidate_types: []const Constant.Type) Error!void {
+        const digits = self.input[digits_start..suffix_start];
         const magnitude = std.fmt.parseInt(u128, digits, base) catch {
             try self.addDiagnostic("integer literal is too large", self.newSpan(self.start, suffix_start));
             return error.Invalid;
@@ -430,44 +440,92 @@ pub const Lexer = struct {
     }
 
     fn lexDirective(self: *Self) Error!void {
-        const is_at_start_of_line = self.start == 0 or self.input[self.start - 1] == '\n';
-        if (!is_at_start_of_line) {
+        if (!self.isAtStartOfLine()) {
             try self.addDiagnostic("directive must be at the start of a line", self.currentCharSpan());
             return error.Invalid;
         }
 
+        self.skipWhitespace();
+        if (self.peek()) |c| {
+            if (c != '\n' and c != '\r' and !isIdentifierStart(c)) {
+                try self.addDiagnostic("expected directive name", self.newSpan(self.current, self.current + 1));
+                return error.Invalid;
+            }
+        }
+
+        const name_start = self.current;
         self.consumeWhile(isIdentifierBody);
-        const text = self.input[self.start..self.current];
+        const text = self.input[name_start..self.current];
         const ident = try self.identifiers.intern(text);
 
-        const arg_start = self.current;
+        var arguements_buffer = std.ArrayList(u8).empty;
+        defer arguements_buffer.deinit(self.gpa);
+
         while (self.peek()) |c| {
-            switch (c) {
-                '\\' => {
-                    if (self.doublePeek() != null and self.doublePeek().? == '\n') {
+            if (c == '\n') break;
+
+            if (c == '\\') {
+                if (self.doublePeek()) |next_char| {
+                    if (next_char == '\n') {
                         self.current += 2;
-                    } else {
-                        break;
+                        continue;
                     }
-                },
-                '/' => {
-                    if (self.doublePeek() != null and self.doublePeek().? == '/') {
-                        try self.consumeComment();
-                    } else if (self.doublePeek() != null and self.doublePeek().? == '*') {
-                        try self.consumeBlockComment();
-                    } else {
-                        break;
+
+                    if (next_char == '\r' and self.current + 2 < self.input.len and self.input[self.current + 2] == '\n') {
+                        self.current += 3;
+                        continue;
                     }
-                },
-                else => {},
+                }
+
+                try arguements_buffer.append(self.gpa, c);
+                self.current += 1;
+                continue;
             }
 
+            if (c == '/' and self.doublePeek() != null and self.doublePeek().? == '/') {
+                try arguements_buffer.append(self.gpa, ' ');
+                self.current += 2;
+                self.consumeComment();
+                continue;
+            }
+
+            if (c == '/' and self.doublePeek() != null and self.doublePeek().? == '*') {
+                try arguements_buffer.append(self.gpa, ' ');
+                self.current += 2;
+                try self.consumeBlockComment();
+                continue;
+            }
+
+            try arguements_buffer.append(self.gpa, c);
             self.current += 1;
         }
 
         const span = self.newSpan(self.start, self.current);
-        const arguements = try self.arena.dupe(u8, self.input[arg_start..self.current]);
+        const arguements = try self.arena.dupe(u8, arguements_buffer.items);
         try self.pushToken(.{ .span = span, .tag = .{ .directive = .{ .name = ident, .arguements = arguements } } });
+    }
+
+    fn skipWhitespace(self: *Self) void {
+        while (self.peek()) |c| {
+            if (c == ' ' or c == '\t') {
+                self.current += 1;
+            } else {
+                break;
+            }
+        }
+    }
+
+    fn isAtStartOfLine(self: *Self) bool {
+        var i = self.start;
+        while (i > 0) {
+            i -= 1;
+            switch (self.input[i]) {
+                ' ', '\t', '\r' => {},
+                '\n' => return true,
+                else => return false,
+            }
+        }
+        return true;
     }
 
     fn lexString(self: *Self) Error!void {
@@ -486,6 +544,11 @@ pub const Lexer = struct {
                 try self.addDiagnostic("unterminated string literal", self.currentCharSpan());
                 return error.Invalid;
             } else if (c == '\\') {
+                if (self.current + 1 >= self.input.len) {
+                    try self.addDiagnostic("unterminated string literal", self.currentCharSpan());
+                    return error.Invalid;
+                }
+
                 switch (self.input[self.current + 1]) {
                     'x' => {
                         self.current += 2;
@@ -553,6 +616,7 @@ pub const Lexer = struct {
                     },
                 }
             } else {
+                try out.append(self.gpa, c);
                 self.current += 1;
             }
         }
@@ -617,7 +681,7 @@ pub const Lexer = struct {
         return error.Invalid;
     }
 
-    fn consumeComment(self: *Self) Error!void {
+    fn consumeComment(self: *Self) void {
         while (self.peek()) |c| {
             if (c == '\n') {
                 return;
@@ -648,14 +712,14 @@ pub const Lexer = struct {
         return false;
     }
 
-    fn consumeWhile(self: *Self, predicate: fn (u8) bool) void {
+    fn consumeWhile(self: *Self, predicate: *const fn (u8) bool) void {
         while (self.peek()) |c| {
             if (!predicate(c)) break;
             self.current += 1;
         }
     }
 
-    fn consumeAtLeast1(self: *Self, predicate: fn (u8) bool) bool {
+    fn consumeAtLeast1(self: *Self, predicate: *const fn (u8) bool) bool {
         var consumed = false;
         while (self.peek()) |c| {
             if (!predicate(c)) break;
@@ -680,7 +744,7 @@ pub const Lexer = struct {
     }
 
     fn isFractionSeparator(self: *Self) bool {
-        return self.current + 1 < self.input.len and
+        return self.current < self.input.len and
             self.input[self.current] == '.';
     }
 
@@ -706,6 +770,14 @@ fn isDot(c: u8) bool {
     return c == '.';
 }
 
+fn isOctalDigit(c: u8) bool {
+    return c >= '0' and c <= '7';
+}
+
+fn isBinaryDigit(c: u8) bool {
+    return c == '0' or c == '1';
+}
+
 const NumLiteralError = error{
     bad_suffix,
     invalid_float_suffix,
@@ -722,6 +794,7 @@ const NumSuffix = enum {
     fn parse(suffix: []const u8) NumLiteralError!NumSuffix {
         var has_l = false;
         var has_u = false;
+        var has_f = false;
 
         for (suffix) |c| {
             switch (toLower(c)) {
@@ -733,11 +806,18 @@ const NumSuffix = enum {
                     if (has_u) return NumLiteralError.bad_suffix;
                     has_u = true;
                 },
+                'f' => {
+                    if (has_f) return NumLiteralError.bad_suffix;
+                    has_f = true;
+                },
                 else => return NumLiteralError.bad_suffix,
             }
         }
 
-        if (!has_l and !has_u) {
+        if (has_f) {
+            if (has_l or has_u) return NumLiteralError.bad_suffix;
+            return .float;
+        } else if (!has_l and !has_u) {
             return .none;
         } else if (has_l and !has_u) {
             return .long;

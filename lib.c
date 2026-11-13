@@ -55,9 +55,8 @@ int print_double(double n) {
   double frac_part = n - int_part;
 
   print_long(int_part);
-  putchar(46); // decimal point
+  putchar(46);
 
-  // Print fractional part with a fixed number of digits (e.g., 6)
   for (int i = 0; i < 6; i++) {
     frac_part *= 10;
     int digit = (int)frac_part;

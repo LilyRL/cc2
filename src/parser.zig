@@ -896,7 +896,8 @@ const Parser = struct {
     }
 
     fn currentCharSpan(self: *Self) lib.Span {
-        const span = self.currentSpan();
+        const token = self.current() orelse self.prev();
+        const span = token.span;
         return lib.Span.new(span.end - 1, span.end, span.source);
     }
 

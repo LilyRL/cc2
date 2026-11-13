@@ -9,3 +9,4 @@ zig-out
 zig-pkg
 output
 test.c
+lib.c

@@ -54,23 +54,21 @@ fn typeOf(expr: *const Expr) Type {
 
         .unary => |u| switch (u.op) {
             .logical_not => .signed,
-            else => typeOf(u.operand),
+            else => typeOf(u.expr),
         },
 
         .binary => |b| switch (b.op) {
             .@"and", .@"or", .eq, .ne, .lt, .le, .gt, .ge => .signed,
             .shl, .shr => typeOf(b.lhs),
-            else => if (typeOf(b.lhs) == .unsigned or typeOf(b.rhs) == .unsigned)
-                .unsigned
-            else
-                .signed,
+            else => commonType(typeOf(b.lhs), typeOf(b.rhs)),
         },
 
-        .conditional => |c| if (typeOf(c.if_true) == .unsigned or typeOf(c.if_false) == .unsigned)
-            .unsigned
-        else
-            .signed,
+        .conditional => |c| commonType(typeOf(c.if_true), typeOf(c.if_false)),
     };
+}
+
+fn commonType(a: Type, b: Type) Type {
+    return if (a == .unsigned or b == .unsigned) .unsigned else .signed;
 }
 
 const UnaryOp = enum {
@@ -125,8 +123,7 @@ pub const Parser = struct {
 
     pub fn init(tokens: []const Token, state: *lib.State, fallback_span: Span) Parser {
         return .{
-            .tokens = lib.utils.TokenConsumer.new(tokens, state.diagnostics, state.arena, .preprocess),
-            .i = 0,
+            .tokens = lib.utils.TokenConsumer.new(tokens, &state.diagnostics, state.arena, .preprocess),
             .arena = state.arena,
             .diagnostics = &state.diagnostics,
             .fallback_span = fallback_span,
@@ -139,7 +136,7 @@ pub const Parser = struct {
             return Error.Invalid;
         }
 
-        const expr = try self.parseExpr();
+        const expr = try self.parseConditional();
 
         if (self.tokens.peek()) |tok| {
             try self.addDiagnostic("looks like extra junk after the expression", tok.span);
@@ -149,16 +146,12 @@ pub const Parser = struct {
         return expr;
     }
 
-    fn parseExpr(self: *Parser) Error!*Expr {
-        return self.parseConditional();
-    }
-
     fn parseConditional(self: *Parser) Error!*Expr {
         const cond = try self.parseBinary(2);
 
         if (self.tokens.consumeIfPresent(.question_mark)) {
             const if_true = try self.parseConditional();
-            _ = try self.expect(.colon);
+            try self.tokens.consume(.colon);
             const if_false = try self.parseConditional();
 
             return self.newExpr(
@@ -182,7 +175,7 @@ pub const Parser = struct {
             const precedence = binopPrecedence(op);
             if (precedence < min_precedence) break;
 
-            _ = self.next();
+            _ = self.tokens.next();
             const rhs = try self.parseBinary(precedence + 1);
 
             lhs = try self.newExpr(
@@ -195,7 +188,7 @@ pub const Parser = struct {
     }
 
     fn parseUnary(self: *Parser) Error!*Expr {
-        if (self.peek()) |tok| {
+        if (self.tokens.peek()) |tok| {
             const op: ?UnaryOp = switch (tok.tag) {
                 .add => .plus,
                 .hyphen => .minus,
@@ -205,16 +198,16 @@ pub const Parser = struct {
             };
 
             if (op) |unary_op| {
-                _ = self.next();
+                _ = self.tokens.next();
                 const operand = try self.parseUnary();
                 return self.newExpr(
-                    .{ .unary = .{ .op = unary_op, .operand = operand } },
+                    .{ .unary = .{ .op = unary_op, .expr = operand } },
                     tok.span.join(operand.span),
                 );
             }
         }
 
-        return self.parsePrimary();
+        return self.parseAtom();
     }
 
     fn parseAtom(self: *Parser) Error!*Expr {
@@ -222,10 +215,8 @@ pub const Parser = struct {
 
         switch (tok.tag) {
             .open_paren => {
-                var inner = try self.parseExpr();
-                _ = try self.tokens.consume(.close_paren);
-                inner.span.start -= 1;
-                inner.span.end -= 1;
+                const inner = try self.parseConditional();
+                try self.tokens.consume(.close_paren);
                 return inner;
             },
             .literal => |constant| {
@@ -235,10 +226,11 @@ pub const Parser = struct {
                 );
             },
             .ident => {
-                @panic("ident found in preprocessor expr parsing. should have been replaced before now.");
+                return self.newExpr(.{ .value = .{ .signed = 0 } }, tok.span);
             },
             else => {
-                return self.addError("expected integer constant or '('", tok.span);
+                try self.addDiagnostic("expected integer constant or '('", tok.span);
+                return Error.Invalid;
             },
         }
     }
@@ -249,10 +241,13 @@ pub const Parser = struct {
             .uint => |v| .{ .unsigned = @as(u64, v) },
             .long => |v| .{ .signed = v },
             .ulong => |v| .{ .unsigned = v },
-            .float, .double => self.addDiagnostic(
-                "floating-point literal is not allowed in #if",
-                span,
-            ),
+            .float, .double => {
+                try self.addDiagnostic(
+                    "floating-point literal is not allowed in #if",
+                    span,
+                );
+                return Error.Invalid;
+            },
         };
     }
 
@@ -310,7 +305,7 @@ fn tokenToBinop(token: Token) ?BinaryOp {
 //                                 Evaluation                                //
 ///////////////////////////////////////////////////////////////////////////////
 
-fn evaluate(expr: *const Expr, diagnostics: *lib.Diagnostics) Error!Value {
+pub fn evaluate(expr: *const Expr, diagnostics: *lib.Diagnostics) Error!Value {
     return switch (expr.tag) {
         .value => |v| v,
         .unary => |u| evalUnary(u.op, try evaluate(u.expr, diagnostics)),
@@ -367,7 +362,18 @@ fn evalBinary(op: BinaryOp, lhs_expr: *Expr, rhs_expr: *Expr, span: Span, diagno
         .shl, .shr => evalShift(op, lhs, rhs, span, diagnostics),
         .bit_and, .bit_xor, .bit_or => evalBitwise(op, lhs, rhs),
         .lt, .le, .gt, .ge, .eq, .ne => Value.fromBool(evalCompare(op, lhs, rhs)),
-        .logical_and, .logical_or => unreachable,
+        .@"and", .@"or" => unreachable,
+    };
+}
+
+fn arithmetic(op: BinaryOp, a: anytype, b: @TypeOf(a)) @TypeOf(a) {
+    return switch (op) {
+        .add => a +% b,
+        .sub => a -% b,
+        .mul => a *% b,
+        .div => @divTrunc(a, b),
+        .rem => @rem(a, b),
+        else => unreachable,
     };
 }
 
@@ -382,77 +388,47 @@ fn evalArithmetic(
         const a = lhs.asUnsigned();
         const b = rhs.asUnsigned();
 
-        if ((op == .div or op == .rem) and b == 0)
-            return diagnostics.addMessage(.preprocess, "division by zero", span);
+        if ((op == .div or op == .rem) and b == 0) {
+            try diagnostics.addMessage(.preprocess, "division by zero", span);
+            return Error.Invalid;
+        }
 
-        return .{ .unsigned = switch (op) {
-            .add => a +% b,
-            .sub => a -% b,
-            .mul => a *% b,
-            .div => a / b,
-            .rem => a % b,
-            else => unreachable,
-        } };
+        return .{ .unsigned = arithmetic(op, a, b) };
     }
 
     const a = lhs.asSigned();
     const b = rhs.asSigned();
 
-    if ((op == .div or op == .rem) and b == 0)
-        return diagnostics.addMessage(.preprocess, "division by zero", span);
+    if ((op == .div or op == .rem) and b == 0) {
+        try diagnostics.addMessage(.preprocess, "division by zero", span);
+        return Error.Invalid;
+    }
 
-    if ((op == .div or op == .rem) and a == std.math.minInt(i64) and b == -1)
-        return diagnostics.addMessage(.preprocess, "integer overflow", span);
+    if ((op == .div or op == .rem) and a == std.math.minInt(i64) and b == -1) {
+        try diagnostics.addMessage(.preprocess, "integer overflow", span);
+        return Error.Invalid;
+    }
 
-    return .{ .signed = switch (op) {
-        .add => a +% b,
-        .sub => a -% b,
-        .mul => a *% b,
-        .div => @divTrunc(a, b),
-        .rem => @rem(a, b),
-        else => unreachable,
-    } };
+    return .{ .signed = arithmetic(op, a, b) };
 }
 
 fn evalBitwise(op: BinaryOp, lhs: Value, rhs: Value) Value {
-    if (lhs == .unsigned or rhs == .unsigned) {
-        const a = lhs.asUnsigned();
-        const b = rhs.asUnsigned();
-        return .{ .unsigned = switch (op) {
-            .bit_and => a & b,
-            .bit_xor => a ^ b,
-            .bit_or => a | b,
-            else => unreachable,
-        } };
-    }
-
-    const a = lhs.asSigned();
-    const b = rhs.asSigned();
-    return .{ .signed = switch (op) {
+    const a = lhs.asUnsigned();
+    const b = rhs.asUnsigned();
+    const result = switch (op) {
         .bit_and => a & b,
         .bit_xor => a ^ b,
         .bit_or => a | b,
         else => unreachable,
-    } };
+    };
+
+    return if (lhs == .unsigned or rhs == .unsigned)
+        .{ .unsigned = result }
+    else
+        .{ .signed = @bitCast(result) };
 }
 
-fn evalCompare(op: BinaryOp, lhs: Value, rhs: Value) bool {
-    if (lhs == .unsigned or rhs == .unsigned) {
-        const a = lhs.asUnsigned();
-        const b = rhs.asUnsigned();
-        return switch (op) {
-            .eq => a == b,
-            .ne => a != b,
-            .lt => a < b,
-            .le => a <= b,
-            .gt => a > b,
-            .ge => a >= b,
-            else => unreachable,
-        };
-    }
-
-    const a = lhs.asSigned();
-    const b = rhs.asSigned();
+fn compare(op: BinaryOp, a: anytype, b: @TypeOf(a)) bool {
     return switch (op) {
         .eq => a == b,
         .ne => a != b,
@@ -464,6 +440,14 @@ fn evalCompare(op: BinaryOp, lhs: Value, rhs: Value) bool {
     };
 }
 
+fn evalCompare(op: BinaryOp, lhs: Value, rhs: Value) bool {
+    if (lhs == .unsigned or rhs == .unsigned) {
+        return compare(op, lhs.asUnsigned(), rhs.asUnsigned());
+    }
+
+    return compare(op, lhs.asSigned(), rhs.asSigned());
+}
+
 fn evalShift(
     op: BinaryOp,
     lhs: Value,
@@ -472,15 +456,17 @@ fn evalShift(
     diagnostics: *lib.Diagnostics,
 ) Error!Value {
     const count_u64: u64 = switch (rhs) {
-        .signed => |v| if (v < 0)
-            return diagnostics.addMessage(.preprocess, "negative shift count", span)
-        else
-            @intCast(v),
+        .signed => |v| if (v < 0) {
+            try diagnostics.addMessage(.preprocess, "negative shift count", span);
+            return Error.Invalid;
+        } else @intCast(v),
         .unsigned => |v| v,
     };
 
-    if (count_u64 >= 64)
-        return diagnostics.addMessage(.preprocess, "shift count out of range", span);
+    if (count_u64 >= 64) {
+        try diagnostics.addMessage(.preprocess, "shift count out of range", span);
+        return Error.Invalid;
+    }
 
     const count: u6 = @intCast(count_u64);
 
