@@ -1,4 +1,5 @@
 const lib = @import("../root.zig");
+const std = @import("std");
 
 const declarations = @import("declarations.zig");
 
@@ -7,6 +8,7 @@ pub fn runAnalysis(program: *lib.ast.Program, state: *lib.State) Error!void {
     try declarations.resolveAllIdentifiers(program, state);
     try labelAllLoops(program, &state.diagnostics);
     try renameAllLabels(program, &state.identifiers);
+    try checkIfAllGotosPointSomewhereValid(program, &state.diagnostics, state.gpa);
 
     if (!state.diagnostics.isEmpty()) {
         return Error.Invalid;
@@ -142,6 +144,69 @@ fn renameAllLabels(program: *lib.ast.Program, interner: *lib.Identifier.Interner
             for (body) |item| {
                 switch (item) {
                     .stmt => |s| try recursivelyProcessStmt(State, s, State.new(f.name, interner), State.process),
+                    .decl => {},
+                }
+            }
+        }
+    }
+}
+
+fn checkIfAllGotosPointSomewhereValid(program: *lib.ast.Program, diagnostics: *lib.Diagnostics, gpa: std.mem.Allocator) Error!void {
+    const State = struct {
+        labels: *std.AutoHashMap(lib.Identifier, lib.Span),
+        diagnostics: *lib.Diagnostics,
+
+        const Self = @This();
+        fn collectLabels(stmt: *lib.ast.Stmt, state: Self) Error!Self {
+            switch (stmt.tag) {
+                .label => |l| {
+                    if (state.labels.get(l.name)) |other_span| {
+                        try state.diagnostics.add(.{ .span = stmt.span, .message = "duplicate label", .stage = .analysis, .labels = &.{.{
+                            .message = "previous definition here",
+                            .span = other_span,
+                        }} });
+                        return Error.Invalid;
+                    } else {
+                        try state.labels.put(l.name, stmt.span);
+                    }
+
+                    return state;
+                },
+                else => return state,
+            }
+        }
+
+        fn checkGotos(stmt: *lib.ast.Stmt, state: Self) Error!Self {
+            switch (stmt.tag) {
+                .goto => |i| {
+                    if (!state.labels.contains(i)) {
+                        try state.diagnostics.addMessage(.analysis, "undeclared goto target", stmt.span);
+                        return Error.Invalid;
+                    }
+                    return state;
+                },
+                else => return state,
+            }
+        }
+    };
+
+    var func_iter = program.functionIter();
+    while (func_iter.next()) |func| {
+        if (func.body) |body| {
+            var labels = std.AutoHashMap(lib.Identifier, lib.Span).init(gpa);
+            defer labels.deinit();
+            const state = State{ .diagnostics = diagnostics, .labels = &labels };
+
+            for (body) |item| {
+                switch (item) {
+                    .stmt => |s| try recursivelyProcessStmt(State, s, state, State.collectLabels),
+                    .decl => {},
+                }
+            }
+
+            for (body) |item| {
+                switch (item) {
+                    .stmt => |s| try recursivelyProcessStmt(State, s, state, State.checkGotos),
                     .decl => {},
                 }
             }
