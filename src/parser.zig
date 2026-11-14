@@ -234,7 +234,7 @@ const Parser = struct {
                 },
             }
         } else {
-            self.addDiagnostic("unexpected end of file, expected statement", self.currentSpan());
+            try self.addDiagnostic("unexpected end of file, expected statement", self.currentSpan());
             return Error.Invalid;
         }
     }
@@ -320,7 +320,7 @@ const Parser = struct {
             else => {
                 const found = try self.peekOrError();
                 const message = try std.fmt.allocPrint(self.arena, "unexpected token: {s}, expected '=', ';', '('", .{@tagName(found.tag)});
-                self.addDiagnostic(message, found.span);
+                try self.addDiagnostic(message, found.span);
                 return Error.Invalid;
             },
         }
@@ -431,9 +431,9 @@ const Parser = struct {
                 const span = self.currentSpan();
                 if (self.current()) |found| {
                     const message = std.fmt.allocPrint(self.arena, "unexpected token: {s}, expected expression", .{@tagName(found.tag)}) catch "unexpected token";
-                    self.addDiagnostic(message, span);
+                    try self.addDiagnostic(message, span);
                 } else {
-                    self.addDiagnostic("unexpected end of file, expected expression", span);
+                    try self.addDiagnostic("unexpected end of file, expected expression", span);
                 }
 
                 return Error.Invalid;
@@ -452,7 +452,7 @@ const Parser = struct {
             const specifier = tokenToSpecifier(peeked.tag) orelse break;
 
             if (num_specifiers >= (MAX_SPECIFIERS_IN_TYPE + 1)) {
-                self.addDiagnostic("too many specifiers for a type. no valid type has this many specifiers", start.join(peeked.span));
+                try self.addDiagnostic("too many specifiers for a type. no valid type has this many specifiers", start.join(peeked.span));
                 return Error.Invalid;
             }
 
@@ -493,7 +493,7 @@ const Parser = struct {
         const ty = try self.parseTypeList(types.items, span);
 
         if (storage_classes.items.len > 1) {
-            self.addDiagnostic("multiple storage class specifiers are not allowed", span);
+            try self.addDiagnostic("multiple storage class specifiers are not allowed", span);
             return Error.Invalid;
         }
 
@@ -552,7 +552,7 @@ const Parser = struct {
                 else => return self.parseExpr(0),
             }
         } else {
-            self.addDiagnostic("unexpected end of file", self.currentSpan());
+            try self.addDiagnostic("unexpected end of file", self.currentSpan());
             return Error.Invalid;
         }
     }
@@ -584,7 +584,7 @@ const Parser = struct {
             }
 
             if (i == 0) {
-                self.addDiagnostic("expected at least one parameter, or void", self.currentSpan());
+                try self.addDiagnostic("expected at least one parameter, or void", self.currentSpan());
                 return Error.Invalid;
             }
 
@@ -624,7 +624,7 @@ const Parser = struct {
         switch (decl) {
             .variable => |v| return v,
             .function => |f| {
-                self.addDiagnostic("expected variable declaration, found function declaration", f.span);
+                try self.addDiagnostic("expected variable declaration, found function declaration", f.span);
                 return Error.Invalid;
             },
         }
@@ -646,7 +646,7 @@ const Parser = struct {
                 return .{ .expr = expr };
             }
         } else {
-            self.addDiagnostic("unexpected end of file, expected for loop initializer", self.currentSpan());
+            try self.addDiagnostic("unexpected end of file, expected for loop initializer", self.currentSpan());
             return Error.Invalid;
         }
     }
@@ -660,7 +660,7 @@ const Parser = struct {
             .nan_double => return .{ .double = std.math.nan(f64) },
             .nan_float => return .{ .float = std.math.nan(f32) },
             else => {
-                self.addDiagnostic("unexpected token, expected constant", token.span);
+                try self.addDiagnostic("unexpected token, expected constant", token.span);
                 return Error.Invalid;
             },
         }
@@ -723,7 +723,7 @@ const Parser = struct {
 
     fn nextOrError(self: *Self) Error!Token {
         const token = self.current() orelse {
-            self.addDiagnostic("unexpected end of file", self.currentSpan());
+            try self.addDiagnostic("unexpected end of file", self.currentSpan());
             return Error.Invalid;
         };
         self.i += 1;
@@ -740,7 +740,7 @@ const Parser = struct {
 
     fn peekOrError(self: *Self) Error!Token {
         return self.current() orelse {
-            self.addDiagnostic("unexpected end of file", self.currentSpan());
+            try self.addDiagnostic("unexpected end of file", self.currentSpan());
             return Error.Invalid;
         };
     }
@@ -766,11 +766,11 @@ const Parser = struct {
             if (std.meta.activeTag(peeked.tag) == std.meta.activeTag(expected)) {
                 _ = self.next();
             } else {
-                self.addExpectedTokenDiagnostic(expected);
+                try self.addExpectedTokenDiagnostic(expected);
                 return Error.Invalid;
             }
         } else {
-            self.addDiagnostic("enexpected end of file", self.currentSpan());
+            try self.addDiagnostic("enexpected end of file", self.currentSpan());
             return Error.Invalid;
         }
     }
@@ -784,12 +784,12 @@ const Parser = struct {
             const specifier = tokenToSpecifier(peeked.tag) orelse break;
 
             if (specifier == .static or specifier == .@"extern") {
-                self.addDiagnostic("storage class specifiers are not supported here", start.join(peeked.span));
+                try self.addDiagnostic("storage class specifiers are not supported here", start.join(peeked.span));
                 return Error.Invalid;
             }
 
             if (num_specifiers >= MAX_SPECIFIERS_IN_TYPE) {
-                self.addDiagnostic("too many specifiers for a type. no valid type has this many specifiers", start.join(self.currentSpan()));
+                try self.addDiagnostic("too many specifiers for a type. no valid type has this many specifiers", start.join(self.currentSpan()));
                 return Error.Invalid;
             }
 
@@ -812,7 +812,7 @@ const Parser = struct {
             },
             else => {
                 // SAFETY: the value of the identifier is never read
-                self.addExpectedTokenDiagnostic(.{ .ident = undefined });
+                try self.addExpectedTokenDiagnostic(.{ .ident = undefined });
                 return Error.Invalid;
             },
         }
@@ -821,12 +821,12 @@ const Parser = struct {
     // types list must not include storage classes
     fn parseTypeList(self: *Self, types: []Specifier, span: Span) Error!lib.types.Type {
         if (types.len > MAX_SPECIFIERS_IN_TYPE) {
-            self.addDiagnostic("too many types for a type. no valid type has this many types", span);
+            try self.addDiagnostic("too many types for a type. no valid type has this many types", span);
             return Error.Invalid;
         }
 
         if (types.len == 0) {
-            self.addDiagnostic("expected type", self.currentCharSpan());
+            try self.addDiagnostic("expected type", self.currentCharSpan());
             return Error.Invalid;
         }
 
@@ -842,19 +842,19 @@ const Parser = struct {
             }
         } else {
             if (lib.utils.bruteForceDuplicateCheck(Specifier, types)) {
-                self.addDiagnostic("duplicate type specifier", span);
+                try self.addDiagnostic("duplicate type specifier", span);
                 return Error.Invalid;
             }
 
             if (types[0] == types[1]) {
-                self.addDiagnostic("duplicate type specifier", span);
+                try self.addDiagnostic("duplicate type specifier", span);
                 return Error.Invalid;
             }
 
             for (types) |s| {
                 switch (s) {
                     .float, .double => {
-                        self.addDiagnostic("float and double cannot be combined with other type types", span);
+                        try self.addDiagnostic("float and double cannot be combined with other type types", span);
                         return Error.Invalid;
                     },
                     else => {},
@@ -864,7 +864,7 @@ const Parser = struct {
             if (sliceContains(Specifier, types, .unsigned) and
                 sliceContains(Specifier, types, .signed))
             {
-                self.addDiagnostic("signed and unsigned cannot be combined", span);
+                try self.addDiagnostic("signed and unsigned cannot be combined", span);
                 return Error.Invalid;
             }
 

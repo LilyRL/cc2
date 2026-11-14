@@ -56,7 +56,7 @@ pub const Label = struct {
 };
 
 // returns the index of the last entry <= needle
-fn binarySearch(items: []const usize, needle: usize) usize {
+pub fn binarySearch(items: []const usize, needle: usize) usize {
     if (items.len == 0) return 0;
 
     var min: usize = 0;
