@@ -362,8 +362,7 @@ pub const Formatter = struct {
                 try writer.writeAll(";\n");
             },
             .label => |i| {
-                try writer.print("{s}:", .{self.state.identifiers.get(i.name).?});
-                try writer.writeAll(";\n");
+                try writer.print("{s}:\n", .{self.state.identifiers.get(i.name).?});
                 try self.formatStatement(i.stmt, writer, indentation);
             },
             .compound => |block| {

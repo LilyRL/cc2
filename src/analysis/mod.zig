@@ -7,6 +7,7 @@ pub const Error = error{ OutOfMemory, Invalid };
 pub fn runAnalysis(program: *lib.ast.Program, state: *lib.State) Error!void {
     try declarations.resolveAllIdentifiers(program, state);
     try labelAllLoops(program, &state.diagnostics);
+    try renameAllLabels(program, &state.identifiers);
 
     if (!state.diagnostics.isEmpty()) {
         return Error.Invalid;
@@ -101,6 +102,47 @@ fn labelAllLoops(program: *lib.ast.Program, diagnostics: *lib.Diagnostics) Error
             for (body) |item| {
                 switch (item) {
                     .stmt => |s| try recursivelyProcessStmt(State, s, State.new(diagnostics), State.process),
+                    .decl => {},
+                }
+            }
+        }
+    }
+}
+
+fn renameAllLabels(program: *lib.ast.Program, interner: *lib.Identifier.Interner) Error!void {
+    const State = struct {
+        function_name: lib.Identifier,
+        interner: *lib.Identifier.Interner,
+
+        const Self = @This();
+        fn process(stmt: *lib.ast.Stmt, state: Self) Error!Self {
+            switch (stmt.tag) {
+                .label => |*l| {
+                    l.name = try state.interner.addPrefix(l.name, state.function_name);
+                    return state;
+                },
+                .goto => |*i| {
+                    i.* = try state.interner.addPrefix(i.*, state.function_name);
+                    return state;
+                },
+                else => return state,
+            }
+        }
+
+        fn new(name: lib.Identifier, i: *lib.Identifier.Interner) Self {
+            return .{
+                .function_name = name,
+                .interner = i,
+            };
+        }
+    };
+
+    var functions = program.functionIter();
+    while (functions.next()) |f| {
+        if (f.body) |body| {
+            for (body) |item| {
+                switch (item) {
+                    .stmt => |s| try recursivelyProcessStmt(State, s, State.new(f.name, interner), State.process),
                     .decl => {},
                 }
             }

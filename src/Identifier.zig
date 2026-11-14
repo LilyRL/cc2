@@ -95,6 +95,13 @@ pub const Interner = struct {
         return self.random(old_str);
     }
 
+    pub fn addPrefix(self: *Interner, base: Identifier, prefix: Identifier) lib.AllocError!Identifier {
+        const base_str = self.get(base).?;
+        const prefix_str = self.get(prefix).?;
+        const new_str = try self.arena.print("{s}.{s}", .{ prefix_str, base_str });
+        return self.intern(new_str);
+    }
+
     pub fn deinit(self: *Interner) void {
         self.str_to_id.deinit(self.gpa);
         self.id_to_str.deinit();
