@@ -95,7 +95,7 @@ pub const Span = struct {
     }
 
     pub fn join(self: Span, other: Span) Span {
-        if (!std.meta.eql(self, other)) {
+        if (!std.meta.eql(self.source, other.source)) {
             // i think this is better?
             return self;
         }
