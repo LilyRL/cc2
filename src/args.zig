@@ -1,10 +1,6 @@
 const std = @import("std");
-const Allocator = std.mem.Allocator;
-const builtin = @import("builtin");
 const lib = @import("root.zig");
 
-const BinaryFormat = enum { mach, elf };
-const WordSize = enum { u32, u64 };
 
 const Self = @This();
 

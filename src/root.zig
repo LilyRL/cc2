@@ -1,5 +1,4 @@
 const std = @import("std");
-const Io = std.Io;
 
 pub const Constant = @import("constant.zig").Constant;
 pub const Identifier = @import("Identifier.zig");
