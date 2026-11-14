@@ -369,18 +369,13 @@ const Parser = struct {
         switch (next_token.tag) {
             .ident => |i| {
                 if (self.peek()) |peeked_token| {
-                    var expr: *Expr = undefined;
-
-                    if (peeked_token.tag == .open_paren) {
+                    const expr = if (peeked_token.tag == .open_paren) blk: {
                         _ = try self.nextOrError();
                         const args = try self.parseArguementList();
                         try self.consume(.close_paren);
                         const span = next_token.span.join(self.prev().span);
-
-                        expr = try self.newExpr(.{ .call = .{ .args = args, .name = i } }, span);
-                    } else {
-                        expr = try self.newExpr(.{ .variable = i }, next_token.span);
-                    }
+                        break :blk try self.newExpr(.{ .call = .{ .args = args, .name = i } }, span);
+                    } else try self.newExpr(.{ .variable = i }, next_token.span);
 
                     return self.postfix(expr);
                 }
@@ -388,20 +383,19 @@ const Parser = struct {
             .open_paren => {
                 const open = next_token.span;
 
-                var expr: *Expr = undefined;
-                if (self.isTypeNext()) {
+                const expr = if (self.isTypeNext()) blk: {
                     const ty = try self.consumeType();
                     try self.consume(.close_paren);
                     const inner_expr = try self.parseExpr(0);
                     const close = self.prev().span;
-                    expr = try self.newExpr(.{ .cast = .{ .target_type = ty, .expr = inner_expr } }, open.join(close));
-                } else {
+                    break :blk try self.newExpr(.{ .cast = .{ .target_type = ty, .expr = inner_expr } }, open.join(close));
+                } else blk: {
                     const inner_expr = try self.parseExpr(0);
                     try self.consume(.close_paren);
                     const close = self.prev().span;
                     inner_expr.span = open.join(close);
-                    expr = inner_expr;
-                }
+                    break :blk inner_expr;
+                };
 
                 return self.postfix(expr);
             },
@@ -817,6 +811,7 @@ const Parser = struct {
                 return ident;
             },
             else => {
+                // SAFETY: the value of the identifier is never read
                 self.addExpectedTokenDiagnostic(.{ .ident = undefined });
                 return Error.Invalid;
             },
@@ -901,14 +896,14 @@ const Parser = struct {
         return lib.Span.new(span.end - 1, span.end, span.source);
     }
 
-    fn addExpectedTokenDiagnostic(self: *Self, expected: Token.Tag) void {
-        const message = std.fmt.allocPrint(self.arena, "unexpected token, expected: {s}", .{@tagName(expected)}) catch return;
+    fn addExpectedTokenDiagnostic(self: *Self, expected: Token.Tag) Error!void {
+        const message = try self.arena.print("unexpected token, expected: {s}", .{@tagName(expected)});
         const span = self.currentSpan();
-        self.addDiagnostic(message, span);
+        try self.addDiagnostic(message, span);
     }
 
-    fn addDiagnostic(self: *Self, message: []const u8, span: Span) void {
-        self.diagnostics.addMessage(.parse, message, span) catch {};
+    fn addDiagnostic(self: *Self, message: []const u8, span: Span) Error!void {
+        try self.diagnostics.addMessage(.parse, message, span);
     }
 
     fn isTypeNext(self: *Self) bool {

@@ -109,6 +109,7 @@ pub fn consumeIdent(self: *Self) Error!Identifier {
             return ident;
         },
         else => {
+            // SAFETY: value of ident is never read
             try self.addExpectedTokenDiagnostic(.{ .ident = undefined });
             return Error.Invalid;
         },
@@ -145,6 +146,7 @@ pub fn consumeString(self: *Self) Error![]const u8 {
             return string;
         },
         else => {
+            // SAFETY: value of string is never read
             self.addExpectedTokenDiagnostic(.{ .string = undefined });
             return Error.Invalid;
         },

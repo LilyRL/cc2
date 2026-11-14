@@ -643,7 +643,7 @@ pub const Lexer = struct {
         }
 
         return std.fmt.parseInt(T, hex_digits[0..], 16) catch {
-            unreachable;
+            @panic("This should never happen, since we have only consumed hex digits");
         };
     }
 

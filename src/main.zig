@@ -11,12 +11,12 @@ pub fn main(init: std.process.Init) !u8 {
     var out_buffer: [4096]u8 = undefined;
     var buffered_out = Io.File.stdout().writer(io, &out_buffer);
     const stdout = &buffered_out.interface;
-    defer stdout.flush() catch {};
+    defer stdout.flush();
 
     var err_buffer: [1024]u8 = undefined;
     var buffered_err = Io.File.stderr().writer(io, &err_buffer);
     const stderr = &buffered_err.interface;
-    defer stderr.flush() catch {};
+    defer stderr.flush();
 
     const file_buffer = try arena.allocator().alloc(u8, 8192);
 
@@ -132,11 +132,11 @@ fn writeTokens(tokens: []const lib.Token, writer: *std.Io.Writer, state: *lib.St
     }
 }
 
-fn writeTokensToFile(io: std.Io, args: *const lib.CompilerArgs, file_buffer: []u8, tokens: []lib.Token, state: *lib.State) !void {
+fn writeTokensToFile(io: std.Io, args: *const lib.CompilerArgs, file_buffer: []u8, tokens: []lib.Token, state: *lib.State) lib.WriterError!void {
     var output_file = try Io.Dir.cwd().createFile(io, args.tokens_path, .{});
     defer output_file.close(io);
     var output_writer = output_file.writer(io, file_buffer);
-    defer output_writer.interface.flush() catch {};
+    defer output_writer.interface.flush();
 
     for (tokens) |token| {
         try token.fmt(&output_writer.interface, state);

@@ -1,6 +1,7 @@
 const std = @import("std");
 const lib = @import("root.zig");
 
+pub const Error = error{ InvalidArgs, OutOfMemory, HelpRequested } || lib.WriterError;
 
 const Self = @This();
 
@@ -105,7 +106,7 @@ fn printHelp(writer: anytype) lib.WriterError!void {
     try writer.writeAll("  --no-float-checks              Disable floating-point checks\n");
 }
 
-pub fn parse(in: std.process.Args, gpa: std.mem.Allocator, stdout: *std.Io.Writer, stderr: *std.Io.Writer) error{ InvalidArgs, OutOfMemory, HelpRequested }!Self {
+pub fn parse(in: std.process.Args, gpa: std.mem.Allocator, stdout: *std.Io.Writer, stderr: *std.Io.Writer) Error!Self {
     var args = Self.default();
     var has_input_path = false;
 
@@ -122,8 +123,8 @@ pub fn parse(in: std.process.Args, gpa: std.mem.Allocator, stdout: *std.Io.Write
 
         if (action == null) {
             if (arg[0] == '-') {
-                stderr.print("evilc: unrecognized argument '{s}'\n", .{arg}) catch {};
-                _ = Self.printHelp(stderr) catch {};
+                stderr.print("cc2: unrecognized argument '{s}'\n", .{arg}) catch {};
+                try Self.printHelp(stderr);
                 return error.InvalidArgs;
             } else {
                 args.input_path = arg;
@@ -146,14 +147,14 @@ pub fn parse(in: std.process.Args, gpa: std.mem.Allocator, stdout: *std.Io.Write
             .wrap_overflow => args.wrap_overflow = true,
             .no_float_checks => args.no_float_checks = true,
             .help => {
-                _ = Self.printHelp(stdout) catch {};
+                try Self.printHelp(stdout);
                 return error.HelpRequested;
             },
         }
     }
 
     if (!has_input_path) {
-        Self.printHelp(stdout) catch {};
+        try Self.printHelp(stdout);
         return error.InvalidArgs;
     }
 
