@@ -108,7 +108,7 @@ fn printSpan(out: *std.Io.Writer, span: Span, file: ?lib.File, hl: []const u8) l
         const end_line_first_char = firstCharOfLine(&f, end_line);
         const end_line_last_char = lastCharOfLine(&f, end_line);
 
-        try out.print("    --> {s}:{d}:{d}\n", .{ f.name, start_line + 1, start - start_line_first_char });
+        try out.print("    --> {s}:{d}:{d}\n", .{ f.path, start_line + 1, start - start_line_first_char });
         try out.print("{d: >4} |  {s}{s}{s}", .{ start_line + 1, f.source[start_line_first_char..start], hl, f.source[start..@max(start, @min(start_line_last_char, end))] });
 
         if (end_line > start_line + 1) {

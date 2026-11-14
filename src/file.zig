@@ -12,6 +12,8 @@ pub const FileId = struct {
 };
 
 source: []const u8,
+path: []const u8,
+// relative to cwd
 name: []const u8,
 linemap: std.ArrayList(usize),
 id: FileId,
@@ -41,13 +43,14 @@ pub const Store = struct {
         return .{ .id_to_file = IdToFileMap.init(gpa), .path_to_id = PathToIdMap.init(gpa), .gpa = gpa };
     }
 
-    pub fn newFile(self: *Store, name: []const u8, source: []const u8) lib.AllocError!File {
+    pub fn newFile(self: *Store, path: []const u8, name: []const u8, source: []const u8) lib.AllocError!File {
         const id = self.id_to_file.count();
         const linemap = try generateLinemap(source, self.gpa);
 
         return .{
             .linemap = linemap,
             .source = source,
+            .path = path,
             .name = name,
             .id = FileId.new(id),
         };
@@ -58,7 +61,7 @@ pub const Store = struct {
     }
 
     pub fn add(self: *Store, file: File) lib.AllocError!void {
-        try self.path_to_id.put(file.name, file.id);
+        try self.path_to_id.put(file.path, file.id);
         try self.id_to_file.put(file.id.raw, file);
     }
 

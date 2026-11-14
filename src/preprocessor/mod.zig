@@ -679,7 +679,7 @@ const Preprocessor = struct {
         var resolved_path = path;
         if (!std.fs.path.isAbsolute(path)) {
             if (self.state.files.get(directive_span.source.file_id)) |current_file| {
-                const dir = std.fs.path.dirname(current_file.name) orelse ".";
+                const dir = std.fs.path.dirname(current_file.path) orelse ".";
                 resolved_path = try std.fs.path.join(self.state.arena, &.{ dir, path });
             }
         }

@@ -51,16 +51,17 @@ pub const State = struct {
         return tokens;
     }
 
-    pub fn createFile(self: *State, text: []const u8, path: []const u8) AllocError!FileId {
-        const name = try self.arena.dupe(u8, path);
-        const file_object = try self.files.newFile(name, text);
+    pub fn createFile(self: *State, text: []const u8, path: []const u8, name: []const u8) AllocError!FileId {
+        const name_owned = try self.arena.dupe(u8, name);
+        const path_owned = try self.arena.dupe(u8, path);
+        const file_object = try self.files.newFile(path_owned, name_owned, text);
         try self.files.add(file_object);
         return file_object.id;
     }
 
     pub const OpenFileError = AllocError || std.Io.Reader.Error || std.Io.File.OpenError || std.Io.File.LengthError;
-    pub fn openFile(self: *State, path: []const u8, io: std.Io) OpenFileError!FileId {
-        const canonical_path = try std.fs.path.resolveAlloc(self.gpa, &.{path});
+    pub fn openFile(self: *State, name: []const u8, io: std.Io) OpenFileError!FileId {
+        const canonical_path = try std.fs.path.resolveAlloc(self.gpa, &.{name});
         defer self.gpa.free(canonical_path);
 
         if (self.files.path_to_id.get(canonical_path)) |id| {
@@ -68,13 +69,13 @@ pub const State = struct {
         }
 
         const cwd = std.Io.Dir.cwd();
-        const file = try cwd.openFile(io, path, .{});
+        const file = try cwd.openFile(io, name, .{});
         const length = try file.length(io);
         var buf = try self.arena.alloc(u8, length);
         var file_reader = file.reader(io, buf);
         try file_reader.interface.readSliceAll(buf[0..]);
 
-        return self.createFile(buf, canonical_path);
+        return self.createFile(buf, canonical_path, name);
     }
 
     pub fn deinit(self: *State) void {
