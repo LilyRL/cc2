@@ -1,4 +1,3 @@
-const std = @import("std");
 const lib = @import("root.zig");
 
 pub const Constant = union(Constant.Type) {
@@ -66,13 +65,34 @@ pub const Constant = union(Constant.Type) {
 
     pub fn cast(self: Constant, to: Type) Constant {
         return switch (to) {
-            .int => .{ .int = @intCast(self.toInt()) },
-            .uint => .{ .uint = @intCast(self.toInt()) },
-            .long => .{ .long = @intCast(self.toInt()) },
-            .ulong => .{ .ulong = @intCast(self.toInt()) },
-            .float => .{ .float = @floatCast(self.toFloat()) },
-            .double => .{ .double = @floatCast(self.toFloat()) },
+            .int => .{ .int = truncateToSigned(i32, self.toInt()) },
+            .uint => .{ .uint = truncateToUnsigned(u32, self.toInt()) },
+            .long => .{ .long = truncateToSigned(i64, self.toInt()) },
+            .ulong => .{ .ulong = truncateToUnsigned(u64, self.toInt()) },
+            .float => .{ .float = switch (self) {
+                .int => |v| @as(f32, @floatFromInt(v)),
+                .uint => |v| @as(f32, @floatFromInt(v)),
+                .long => |v| @as(f32, @floatFromInt(v)),
+                .ulong => |v| @as(f32, @floatFromInt(v)),
+                .float => |v| v,
+                .double => |v| @floatCast(v),
+            } },
+            .double => .{ .double = self.toFloat() },
         };
+    }
+
+    fn truncateToUnsigned(comptime T: type, value: i128) T {
+        return @truncate(@as(u128, @bitCast(value)));
+    }
+
+    fn truncateToSigned(comptime T: type, value: i128) T {
+        const U = switch (@bitSizeOf(T)) {
+            32 => u32,
+            64 => u64,
+            else => @compileError("unsupported constant integer width"),
+        };
+        const truncated: U = @truncate(@as(u128, @bitCast(value)));
+        return @bitCast(truncated);
     }
 
     pub fn toInt(self: Constant) i128 {
