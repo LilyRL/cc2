@@ -1,0 +1,60 @@
+const lib = @import("root.zig");
+const std = @import("std");
+
+pub const Symbols = std.AutoHashMap(lib.Identifier, Symbol);
+
+pub const Scope = enum { global, local };
+
+pub const Symbol = struct {
+    attributes: SymbolAttributes,
+    ty: lib.types.Type,
+    declared_at: lib.Span,
+};
+
+pub const SymbolAttributes = union(enum) {
+    function: struct { defined: bool, global: bool },
+    static: struct { init: InitialValue, global: bool },
+    local,
+
+    pub fn isGlobal(self: SymbolAttributes) bool {
+        return switch (self) {
+            .function => |f| f.global,
+            .static => |s| s.global,
+            .local => false,
+        };
+    }
+
+    pub fn initialValue(self: SymbolAttributes) ?InitialValue {
+        return switch (self) {
+            .function => null,
+            .static => |s| s.init,
+            .local => null,
+        };
+    }
+};
+
+pub const InitialValue = union(enum) {
+    constant: StaticInit,
+    tentitive,
+    none,
+};
+
+pub const StaticInit = union(enum) {
+    int: i32,
+    uint: u32,
+    long: i64,
+    ulong: u64,
+    float: f32,
+    double: f64,
+
+    pub fn fromConstant(constant: lib.Constant) StaticInit {
+        return switch (constant) {
+            .int => .{ .int = constant.int },
+            .uint => .{ .uint = constant.uint },
+            .long => .{ .long = constant.long },
+            .ulong => .{ .ulong = constant.ulong },
+            .float => .{ .float = constant.float },
+            .double => .{ .double = constant.double },
+        };
+    }
+};

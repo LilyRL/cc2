@@ -11,6 +11,9 @@ pub const FileId = File.FileId;
 pub const Files = File.Store;
 pub const Token = @import("lexer.zig").Token;
 pub const CodeSource = preprocessor.CodeSource;
+pub const Symbols = symbols.Symbols;
+pub const Symbol = symbols.Symbol;
+pub const Type = types.Type;
 
 pub const lex = @import("lexer.zig").lex;
 pub const parse = @import("parser.zig").parse;
@@ -22,6 +25,7 @@ pub const ansi = @import("ansi.zig");
 pub const utils = @import("utils.zig");
 pub const analysis = @import("analysis/mod.zig");
 pub const preprocessor = @import("preprocessor/mod.zig");
+pub const symbols = @import("symbols.zig");
 
 pub const AllocError = std.mem.Allocator.Error;
 pub const WriterError = std.Io.Writer.Error;

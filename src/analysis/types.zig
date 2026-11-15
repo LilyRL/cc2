@@ -1,0 +1,425 @@
+const lib = @import("../root.zig");
+const std = @import("std");
+
+const Error = lib.analysis.Error;
+const ast = lib.ast;
+
+const State = struct {
+    diagnostics: *lib.Diagnostics,
+    symbols: *lib.Symbols,
+    gpa: std.mem.Allocator,
+    arena: std.mem.Allocator,
+};
+
+pub fn checkAllTypes(program: *ast.Program, diagnostics: *lib.Diagnostics, gpa: std.mem.Allocator, arena: std.mem.Allocator) Error!lib.Symbols {
+    var symbols = lib.Symbols.init(gpa);
+    const state = State{
+        .diagnostics = diagnostics,
+        .symbols = &symbols,
+        .gpa = gpa,
+        .arena = arena,
+    };
+
+    for (program.declarations) |decl| {
+        switch (decl) {
+            .variable => |*v| try checkGlobalVariableDeclaration(v, state),
+            .function => |*f| try checkFunctionDeclaration(f, state),
+        }
+    }
+
+    if (diagnostics.diagnostics.items.len != 0) {
+        return Error.Invalid;
+    }
+
+    return symbols;
+}
+
+fn checkGlobalVariableDeclaration(decl: *const ast.VariableDeclaration, state: State) Error!void {
+    var initial_value = try resolveInit(decl, state, .global);
+    var is_global = !(decl.storage_class == .static);
+
+    if (state.symbols.get(decl.name)) |old_decl| {
+        if (old_decl.ty == .function) {
+            try state.diagnostics.add(.{
+                .stage = .typecheck,
+                .message = "function redeclared as a variable",
+                .span = decl.span,
+                .labels = &.{.{ .span = old_decl.declared_at, .message = "previous declaration here" }},
+            });
+        } else if (old_decl.ty.notEql(decl.ty)) {
+            try state.diagnostics.add(.{
+                .stage = .typecheck,
+                .message = "variable redeclared with a different type",
+                .span = decl.span,
+                .labels = &.{.{ .span = old_decl.declared_at, .message = "previous declaration here" }},
+            });
+        }
+
+        if (decl.storage_class == .@"extern") {
+            is_global = old_decl.attributes.isGlobal();
+        } else if (old_decl.attributes.isGlobal() != is_global) {
+            try state.diagnostics.add(.{
+                .stage = .typecheck,
+                .message = "variable redeclared with a different storage class",
+                .span = decl.span,
+                .labels = &.{.{ .span = old_decl.declared_at, .message = "previous declaration here" }},
+            });
+        }
+
+        if (old_decl.attributes.initialValue()) |old_init| {
+            if (old_init == .constant) {
+                if (initial_value == .constant) {
+                    try state.diagnostics.add(.{
+                        .stage = .typecheck,
+                        .message = "variable redeclared with an initializer",
+                        .span = decl.span,
+                        .labels = &.{.{ .span = old_decl.declared_at, .message = "previous declaration here" }},
+                    });
+                } else {
+                    initial_value = old_init;
+                }
+            } else if (initial_value != .constant and old_init == .tentitive) {
+                initial_value = .tentitive;
+            }
+        }
+    }
+
+    const attributes = lib.symbols.SymbolAttributes{ .static = .{ .init = initial_value, .global = is_global } };
+    const declared_at = if (state.symbols.get(decl.name)) |old| old.declared_at else decl.span;
+
+    try state.symbols.put(decl.name, .{
+        .attributes = attributes,
+        .ty = decl.ty,
+        .declared_at = declared_at,
+    });
+}
+
+fn checkLocalVariableDeclaration(decl: *ast.VariableDeclaration, state: State) Error!void {
+    if (decl.storage_class == .@"extern") {
+        if (decl.init != null) {
+            try state.diagnostics.addMessage(.analysis, "initializer on local extern variable declaration", decl.span);
+        }
+
+        if (state.symbols.get(decl.name)) |old_decl| {
+            if (old_decl.ty.notEql(decl.ty)) {
+                try state.diagnostics.add(.{
+                    .stage = .typecheck,
+                    .message = "variable redeclared with a different type",
+                    .span = decl.span,
+                    .labels = &.{.{ .span = old_decl.declared_at, .message = "previous declaration here" }},
+                });
+            } else {
+                try state.symbols.put(decl.name, .{
+                    .attributes = .{ .static = .{ .init = .none, .global = true } },
+                    .ty = decl.ty,
+                    .declared_at = decl.span,
+                });
+            }
+        }
+    } else if (decl.storage_class == .static) {
+        const initial_value = try resolveInit(decl, state, .local);
+        try state.symbols.put(decl.name, .{
+            .attributes = .{ .static = .{ .init = initial_value, .global = false } },
+            .ty = decl.ty,
+            .declared_at = decl.span,
+        });
+    } else {
+        try state.symbols.put(decl.name, .{
+            .attributes = .local,
+            .ty = decl.ty,
+            .declared_at = decl.span,
+        });
+    }
+
+    if (decl.init) |init| {
+        try checkExpr(init, state);
+        try convertTo(init, decl.ty, state.arena);
+    }
+}
+
+fn resolveInit(decl: *const ast.VariableDeclaration, state: State, scope: lib.symbols.Scope) Error!lib.symbols.InitialValue {
+    if (decl.init) |expr| {
+        const constant = try lib.analysis.eval(expr, state.diagnostics);
+        const const_ty = decl.ty.toConstantType();
+        return lib.symbols.InitialValue{ .constant = .fromConstant(.cast(constant, const_ty)) };
+    } else if (scope == .global and decl.storage_class == .@"extern") {
+        return .none;
+    } else {
+        return .tentitive;
+    }
+}
+
+fn checkFunctionDeclaration(decl: *const ast.FunctionDeclaration, state: State) Error!void {
+    const has_body = decl.body != null;
+    var is_global = decl.storage_class != .static;
+
+    var paremeters = try state.arena.alloc(lib.types.Type, decl.params.len);
+    for (decl.params, 0..) |param, i|
+        paremeters[i] = param.ty;
+    var new = try state.arena.create(lib.types.FunctionType);
+    new.* = lib.types.FunctionType{
+        .parameters = paremeters,
+        .return_type = decl.return_type,
+        .defined = has_body,
+    };
+
+    if (state.symbols.get(decl.name)) |old_decl| {
+        switch (old_decl.ty) {
+            .function => |old| {
+                new.defined = old.defined or has_body;
+
+                if (!lib.utils.customEql(lib.Type, old.parameters, new.parameters)) {
+                    try state.diagnostics.add(.{
+                        .stage = .typecheck,
+                        .message = "function redeclared with different parameters",
+                        .span = decl.span,
+                        .labels = &.{.{ .span = old_decl.declared_at, .message = "previous declaration here" }},
+                    });
+                }
+
+                if (old.return_type.notEql(new.return_type)) {
+                    try state.diagnostics.add(.{
+                        .stage = .typecheck,
+                        .message = "function redeclared with a different return type",
+                        .span = decl.span,
+                        .labels = &.{.{ .span = old_decl.declared_at, .message = "previous declaration here" }},
+                    });
+                }
+
+                if (old.defined and has_body) {
+                    try state.diagnostics.add(.{
+                        .stage = .typecheck,
+                        .message = "redefinition of function",
+                        .span = decl.span,
+                        .labels = &.{.{ .span = old_decl.declared_at, .message = "previous declaration here" }},
+                    });
+                }
+
+                if (old_decl.attributes.isGlobal() and decl.storage_class == .static) {
+                    try state.diagnostics.add(.{
+                        .stage = .typecheck,
+                        .message = "static redeclaration follows non-static declaration",
+                        .span = decl.span,
+                        .labels = &.{.{ .span = old_decl.declared_at, .message = "previous declaration here" }},
+                    });
+                }
+
+                is_global = old_decl.attributes.isGlobal();
+            },
+            else => {
+                try state.diagnostics.add(.{
+                    .stage = .typecheck,
+                    .message = "redeclared variable as a function",
+                    .span = decl.span,
+                    .labels = &.{.{ .span = old_decl.declared_at, .message = "previous declaration here" }},
+                });
+            },
+        }
+    }
+
+    const attributes = lib.symbols.SymbolAttributes{ .function = .{ .defined = new.defined, .global = is_global } };
+    const declared_at = if (state.symbols.get(decl.name)) |old| old.declared_at else decl.span;
+
+    try state.symbols.put(decl.name, .{
+        .attributes = attributes,
+        .ty = .{ .function = new },
+        .declared_at = declared_at,
+    });
+
+    for (decl.params) |param| {
+        try state.symbols.put(param.name, .{
+            .attributes = .local,
+            .declared_at = param.span,
+            .ty = param.ty,
+        });
+    }
+
+    if (decl.body) |body| {
+        try checkBlock(body, state, decl.return_type);
+    }
+}
+
+fn checkBlock(block: []ast.BlockItem, state: State, function_return_type: lib.Type) Error!void {
+    for (block) |*item| {
+        try checkBlockItem(item, state, function_return_type);
+    }
+}
+
+fn checkBlockItem(item: *ast.BlockItem, state: State, function_return_type: lib.Type) Error!void {
+    switch (item.*) {
+        .stmt => |s| try checkStmt(s, state, function_return_type),
+        .decl => |*d| switch (d.*) {
+            .variable => |*v| try checkLocalVariableDeclaration(v, state),
+            .function => |*f| try checkFunctionDeclaration(f, state),
+        },
+    }
+}
+
+fn checkStmt(stmt: *ast.Stmt, state: State, function_return_type: lib.Type) Error!void {
+    switch (stmt.tag) {
+        .null, .@"break", .@"continue", .goto => {},
+        .compound => |items| try checkBlock(items, state, function_return_type),
+        .expr => |e| try checkExpr(e, state),
+        .@"return" => |e| {
+            try checkExpr(e, state);
+            try convertTo(e, function_return_type, state.arena);
+        },
+        .label => |l| try checkStmt(l.stmt, state, function_return_type),
+        .case => |c| try checkStmt(c.stmt, state, function_return_type),
+        .default_case => |d| try checkStmt(d.stmt, state, function_return_type),
+        .@"switch" => |s| {
+            try checkExpr(s.value, state);
+            try checkStmt(s.body, state, function_return_type);
+        },
+        .@"if" => |i| {
+            try checkExpr(i.cond, state);
+            try checkStmt(i.if_true, state, function_return_type);
+            if (i.if_false) |if_false| try checkStmt(if_false, state, function_return_type);
+        },
+        .@"while", .do_while => |w| {
+            try checkExpr(w.cond, state);
+            try checkStmt(w.body, state, function_return_type);
+        },
+        .@"for" => |*f| {
+            switch (f.init) {
+                .decl => |*d| try checkLocalVariableDeclaration(d, state),
+                .expr => |e| try checkExpr(e, state),
+                .none => {},
+            }
+
+            if (f.cond) |cond| try checkExpr(cond, state);
+            if (f.post) |post| try checkExpr(post, state);
+            try checkStmt(f.body, state, function_return_type);
+        },
+    }
+}
+
+fn checkExpr(expr: *ast.Expr, state: State) Error!void {
+    switch (expr.tag) {
+        .variable => |i| {
+            const variable_type = state.symbols.get(i).?.ty;
+            if (variable_type == .function) {
+                try state.diagnostics.add(.{
+                    .stage = .typecheck,
+                    .message = "cannot use function as a variable",
+                    .span = expr.span,
+                    .labels = &.{.{ .span = state.symbols.get(i).?.declared_at, .message = "function declared here" }},
+                });
+            } else {
+                expr.ty = variable_type;
+            }
+        },
+        .literal => |l| expr.ty = l.ty(),
+        .cast => |c| {
+            try checkExpr(c.expr, state);
+            expr.ty = c.target_type;
+        },
+        .unary => |u| {
+            try checkExpr(u.expr, state);
+
+            if (u.expr.ty.isFloatingPoint() and u.op.isBitwise()) {
+                try state.diagnostics.addMessage(.analysis, "bitwise operator on floating point value", expr.span);
+            }
+
+            expr.ty = switch (u.op) {
+                .not => .int,
+                else => u.expr.ty,
+            };
+        },
+        .binary => |b| {
+            try checkExpr(b.lhs, state);
+            try checkExpr(b.rhs, state);
+
+            if (b.op.isLogical()) {
+                expr.ty = .int;
+                return;
+            }
+
+            if (b.op.isShift()) {
+                expr.ty = b.lhs.ty;
+                return;
+            }
+
+            const common_type = b.lhs.ty.common(b.rhs.ty);
+            try convertTo(b.lhs, common_type, state.arena);
+            try convertTo(b.rhs, common_type, state.arena);
+
+            if (b.op.isComparison()) {
+                expr.ty = .int;
+            } else {
+                expr.ty = common_type;
+            }
+        },
+        .prefix, .postfix => |p| {
+            try checkExpr(p.expr, state);
+            expr.ty = p.expr.ty;
+        },
+        .conditional => |c| {
+            try checkExpr(c.cond, state);
+            try checkExpr(c.if_true, state);
+            try checkExpr(c.if_false, state);
+
+            if (c.if_true.ty.notEql(c.if_false.ty)) {
+                const common_type = c.if_true.ty.common(c.if_false.ty);
+                try convertTo(c.if_true, common_type, state.arena);
+                try convertTo(c.if_false, common_type, state.arena);
+                expr.ty = common_type;
+            } else {
+                expr.ty = c.if_true.ty;
+            }
+        },
+        .assignment => |a| {
+            try checkExpr(a.target, state);
+            try checkExpr(a.value, state);
+            try convertTo(a.value, a.target.ty, state.arena);
+            expr.ty = a.target.ty;
+        },
+        .call => |c| {
+            const function_type = state.symbols.get(c.name).?.ty;
+
+            switch (function_type) {
+                .function => |f| {
+                    if (f.parameters.len != c.args.len) {
+                        try state.diagnostics.add(.{
+                            .stage = .typecheck,
+                            .message = "function called with wrong number of arguments",
+                            .span = expr.span,
+                            .labels = &.{.{ .span = state.symbols.get(c.name).?.declared_at, .message = "function declared here" }},
+                        });
+                    }
+
+                    for (c.args, f.parameters) |arg, param_type| {
+                        try checkExpr(arg, state);
+                        try convertTo(arg, param_type, state.arena);
+                    }
+
+                    expr.ty = f.return_type;
+                },
+                else => {
+                    try state.diagnostics.add(.{
+                        .stage = .typecheck,
+                        .message = "attempted to call a non-function",
+                        .span = expr.span,
+                        .labels = &.{.{ .span = state.symbols.get(c.name).?.declared_at, .message = "variable declared here" }},
+                    });
+                },
+            }
+        },
+    }
+}
+
+// this function is pretty confusing, but it just wraps an expression in a cast, if nessecary
+// i managed to make it less confusing than the old rust version though, so hooray for me
+fn convertTo(expr: *ast.Expr, ty: lib.Type, arena: std.mem.Allocator) Error!void {
+    if (expr.ty.eql(ty)) return;
+
+    const old = try arena.create(ast.Expr);
+    old.* = expr.*;
+    const new = ast.Expr{
+        .span = expr.span,
+        .tag = .{ .cast = .{ .target_type = ty, .expr = old } },
+        .ty = ty,
+    };
+
+    expr.* = new;
+}

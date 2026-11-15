@@ -24,7 +24,7 @@ pub const Store = struct {
         try self.diagnostics.append(self.gpa, d);
     }
 
-    pub fn addMessage(self: *Store, stage: Diagnostic.Stage, message: []const u8, span: Span) lib.AllocError!void {
+    pub fn addMessage(self: *Store, stage: Stage, message: []const u8, span: Span) lib.AllocError!void {
         const diagnostic = Diagnostic{
             .stage = stage,
             .message = message,
@@ -48,7 +48,7 @@ span: Span,
 message: []const u8,
 labels: []const Label,
 
-pub const Stage = enum { preprocess, lex, parse, resolve, analysis, typecheck, const_eval, codegen };
+pub const Stage = enum { preprocess, lex, parse, resolve, analysis, typecheck, consteval, codegen };
 
 pub const Label = struct {
     span: Span,
@@ -139,7 +139,7 @@ pub fn print(self: *const Diagnostic, state: *const lib.State, out: *std.Io.Writ
         .resolve => "error(resolving): ",
         .typecheck => "error(typechecking): ",
         .analysis => "error(analysis): ",
-        .const_eval => "error(const evaluation): ",
+        .consteval => "error(const evaluation): ",
         .codegen => "error(code generation): ",
     });
 

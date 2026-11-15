@@ -2,17 +2,22 @@ const lib = @import("../root.zig");
 const std = @import("std");
 
 const declarations = @import("declarations.zig");
+const types = @import("types.zig");
+pub const eval = @import("eval.zig").eval;
 
 pub const Error = error{ OutOfMemory, Invalid };
-pub fn runAnalysis(program: *lib.ast.Program, state: *lib.State) Error!void {
+pub fn runAnalysis(program: *lib.ast.Program, state: *lib.State) Error!lib.Symbols {
     try declarations.resolveAllIdentifiers(program, state);
     try labelAllLoops(program, &state.diagnostics);
     try renameAllLabels(program, &state.identifiers);
     try checkIfAllGotosPointSomewhereValid(program, &state.diagnostics, state.gpa);
+    const symbols = try types.checkAllTypes(program, &state.diagnostics, state.gpa, state.arena);
 
     if (!state.diagnostics.isEmpty()) {
         return Error.Invalid;
     }
+
+    return symbols;
 }
 
 fn recursivelyProcessStmt(T: type, stmt: *lib.ast.Stmt, state: T, f: *const fn (*lib.ast.Stmt, T) Error!T) Error!void {

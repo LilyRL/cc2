@@ -40,15 +40,26 @@ pub const Program = struct {
 };
 
 pub const IncDec = enum { increment, decrement };
-pub const UnaryOperator = enum { bitwise_not, negate, not };
+pub const UnaryOperator = enum {
+    bitwise_not,
+    negate,
+    not,
+
+    pub fn isBitwise(self: UnaryOperator) bool {
+        return switch (self) {
+            .bitwise_not => true,
+            else => false,
+        };
+    }
+};
 pub const BinaryOperator = enum {
     add,
     sub,
     mul,
     div,
     rem,
-    lshift,
-    rshift,
+    shl,
+    shr,
     bit_and,
     bit_xor,
     bit_or,
@@ -69,12 +80,33 @@ pub const BinaryOperator = enum {
     bit_and_assign,
     bit_xor_assign,
     bit_or_assign,
-    lshift_assign,
-    rshift_assign,
+    shl_assign,
+    shr_assign,
 
     pub fn isCompoundAssign(self: BinaryOperator) bool {
         return switch (self) {
-            .add_assign, .sub_assign, .mul_assign, .div_assign, .rem_assign, .bit_and_assign, .bit_xor_assign, .bit_or_assign, .lshift_assign, .rshift_assign => true,
+            .add_assign, .sub_assign, .mul_assign, .div_assign, .rem_assign, .bit_and_assign, .bit_xor_assign, .bit_or_assign, .shl_assign, .shr_assign => true,
+            else => false,
+        };
+    }
+
+    pub fn isLogical(self: BinaryOperator) bool {
+        return switch (self) {
+            .@"and", .@"or" => true,
+            else => false,
+        };
+    }
+
+    pub fn isComparison(self: BinaryOperator) bool {
+        return switch (self) {
+            .eq, .ne, .lt, .le, .gt, .ge => true,
+            else => false,
+        };
+    }
+
+    pub fn isShift(self: BinaryOperator) bool {
+        return switch (self) {
+            .shl, .shr, .shl_assign, .shr_assign => true,
             else => false,
         };
     }
@@ -83,16 +115,19 @@ pub const BinaryOperator = enum {
 pub const Expr = struct {
     tag: Tag,
     span: Span,
+    ty: lib.Type,
 
     pub const Tag = union(enum) {
+        const Fix = struct { op: IncDec, expr: *Expr };
+
         variable: Identifier,
         literal: Constant,
         cast: struct { target_type: Type, expr: *Expr },
         unary: struct { op: UnaryOperator, expr: *Expr },
         binary: struct { op: BinaryOperator, lhs: *Expr, rhs: *Expr },
         assignment: struct { target: *Expr, value: *Expr },
-        prefix: struct { op: IncDec, expr: *Expr },
-        postfix: struct { op: IncDec, expr: *Expr },
+        prefix: Fix,
+        postfix: Fix,
         conditional: struct { cond: *Expr, if_true: *Expr, if_false: *Expr },
         call: struct { name: Identifier, args: []*Expr },
     };
@@ -298,8 +333,8 @@ pub const Formatter = struct {
             .mul => "*",
             .div => "/",
             .rem => "%",
-            .lshift => "<<",
-            .rshift => ">>",
+            .shl => "<<",
+            .shr => ">>",
             .bit_and => "&",
             .bit_xor => "^",
             .bit_or => "|",
@@ -320,8 +355,8 @@ pub const Formatter = struct {
             .bit_and_assign => "&=",
             .bit_xor_assign => "^=",
             .bit_or_assign => "|=",
-            .lshift_assign => "<<=",
-            .rshift_assign => ">>=",
+            .shl_assign => "<<=",
+            .shr_assign => ">>=",
         });
     }
 

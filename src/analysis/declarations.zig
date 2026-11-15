@@ -4,9 +4,8 @@ const ast = lib.ast;
 const Error = lib.AllocError;
 
 const Identifier = lib.Identifier;
-
+const Scope = lib.symbols.Scope;
 const IdentifierMap = std.AutoHashMap(Identifier, ScopedIdentifier);
-const Scope = enum { global, local };
 
 const ScopedIdentifier = struct {
     resolved_name: Identifier,

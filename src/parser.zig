@@ -671,6 +671,8 @@ const Parser = struct {
         expr.* = Expr{
             .tag = tag,
             .span = span,
+            // SAFETY: placeholder, never read
+            .ty = undefined,
         };
         return expr;
     }
@@ -694,8 +696,8 @@ const Parser = struct {
             .bit_and_assign => .bit_and,
             .bit_xor_assign => .bit_xor,
             .bit_or_assign => .bit_or,
-            .lshift_assign => .lshift,
-            .rshift_assign => .rshift,
+            .shl_assign => .shl,
+            .shr_assign => .shr,
             else => std.debug.panic("invalid compound assign operator: {}", .{op}),
         };
 
@@ -953,7 +955,7 @@ fn tokenToSpecifier(token: Token.Tag) ?Specifier {
 const CONDITIONAL_PRECEDENCE: usize = 1;
 fn binopPrecedence(op: ast.BinaryOperator) usize {
     return switch (op) {
-        .assign, .add_assign, .sub_assign, .mul_assign, .div_assign, .rem_assign, .bit_and_assign, .bit_or_assign, .bit_xor_assign, .lshift_assign, .rshift_assign => 0,
+        .assign, .add_assign, .sub_assign, .mul_assign, .div_assign, .rem_assign, .bit_and_assign, .bit_or_assign, .bit_xor_assign, .shl_assign, .shr_assign => 0,
         .@"or" => 2,
         .@"and" => 3,
         .bit_or => 4,
@@ -961,7 +963,7 @@ fn binopPrecedence(op: ast.BinaryOperator) usize {
         .bit_and => 6,
         .eq, .ne => 7,
         .gt, .ge, .lt, .le => 8,
-        .lshift, .rshift => 9,
+        .shl, .shr => 9,
         .add, .sub => 10,
         .mul, .div, .rem => 11,
     };
@@ -978,8 +980,8 @@ fn tokenToBinaryOperator(token: Token) ?ast.BinaryOperator {
         .bit_and_equal => .bit_and_assign,
         .bit_or_equal => .bit_or_assign,
         .bit_xor_equal => .bit_xor_assign,
-        .lshift_equal => .lshift_assign,
-        .rshift_equal => .rshift_assign,
+        .lshift_equal => .shl_assign,
+        .rshift_equal => .shr_assign,
         .pipe_pipe => .@"or",
         .ampersand_ampersand => .@"and",
         .pipe => .bit_or,
@@ -991,8 +993,8 @@ fn tokenToBinaryOperator(token: Token) ?ast.BinaryOperator {
         .greater_equal => .ge,
         .less_than => .lt,
         .less_equal => .le,
-        .lshift => .lshift,
-        .rshift => .rshift,
+        .lshift => .shl,
+        .rshift => .shr,
         .add => .add,
         .hyphen => .sub,
         .asterisk => .mul,

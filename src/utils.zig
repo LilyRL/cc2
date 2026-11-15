@@ -6,6 +6,18 @@ pub fn strcmp(a: []const u8, b: []const u8) bool {
     std.mem.eql(u8, a, b);
 }
 
+// like std.mem.eql, but calls .eql on T, rather than using the equality operator
+pub fn customEql(T: type, a: []const T, b: []const T) bool {
+    if (a.len != b.len) return false;
+    if (a.len == 0) return true;
+    if (@typeInfo(T) != .float and a.ptr == b.ptr) return true;
+
+    for (a, b) |a_elem, b_elem| {
+        if (!a_elem.eql(b_elem)) return false;
+    }
+    return true;
+}
+
 pub fn sliceContains(comptime T: type, haystack: []const T, needle: T) bool {
     for (haystack) |thing| {
         if (thing == needle) {

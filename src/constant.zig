@@ -17,11 +17,39 @@ pub const Constant = union(Constant.Type) {
         float,
         double,
 
-        pub fn is_integer(self: Type) bool {
+        pub fn isInteger(self: Type) bool {
             return switch (self) {
                 .int, .uint, .long, .ulong => true,
                 .float, .double => false,
             };
+        }
+
+        pub fn isSignedInteger(self: Type) bool {
+            return switch (self) {
+                .int, .long => true,
+                .uint, .ulong, .float, .double => false,
+            };
+        }
+
+        pub fn sizeBytes(self: Type) usize {
+            return switch (self) {
+                .int, .uint, .float => 4,
+                .long, .ulong, .double => 8,
+            };
+        }
+
+        pub fn commonType(a: Type, b: Type) Type {
+            if (a == b) {
+                return a;
+            } else if (a == .double or b == .double) {
+                return .double;
+            } else if (a == .float or b == .float) {
+                return .float;
+            } else if (a.sizeBytes() == b.sizeBytes()) {
+                return if (a.isSignedInteger()) b else a;
+            } else {
+                return if (a.sizeBytes() > b.sizeBytes()) a else b;
+            }
         }
     };
 
@@ -44,6 +72,28 @@ pub const Constant = union(Constant.Type) {
             .ulong => .{ .ulong = @intCast(self.toInt()) },
             .float => .{ .float = @floatCast(self.toFloat()) },
             .double => .{ .double = @floatCast(self.toFloat()) },
+        };
+    }
+
+    pub fn toInt(self: Constant) i128 {
+        return switch (self) {
+            .int => self.int,
+            .uint => self.uint,
+            .long => self.long,
+            .ulong => self.ulong,
+            .float => @intFromFloat(self.float),
+            .double => @intFromFloat(self.double),
+        };
+    }
+
+    pub fn toFloat(self: Constant) f64 {
+        return switch (self) {
+            .int => @floatFromInt(self.int),
+            .uint => @floatFromInt(self.uint),
+            .long => @floatFromInt(self.long),
+            .ulong => @floatFromInt(self.ulong),
+            .float => self.float,
+            .double => self.double,
         };
     }
 
@@ -70,14 +120,40 @@ pub const Constant = union(Constant.Type) {
     }
 
     pub fn toCommonPair(self: Constant, other: Constant) struct { Constant, Constant } {
-        if (std.meta.activeTag(self) == std.meta.activeTag(other)) {
-            return .{ self, other };
-        } else if (std.meta.activeTag(self).isInteger() and std.meta.activeTag(other).isInteger()) {
-            return .{ self.cast(.long), other.cast(.long) };
-        } else if (std.meta.activeTag(self) == .double or std.meta.activeTag(other) == .double) {
-            return .{ self.cast(.double), other.cast(.double) };
-        } else {
-            return .{ self.cast(.float), other.cast(.float) };
-        }
+        const common_type = lib.Type.common(self.ty(), other.ty()).toConstantType();
+        return .{ self.cast(common_type), other.cast(common_type) };
+    }
+
+    pub fn ty(self: Constant) lib.Type {
+        return switch (self) {
+            .int => .int,
+            .uint => .uint,
+            .long => .long,
+            .ulong => .ulong,
+            .float => .float,
+            .double => .double,
+        };
+    }
+
+    pub fn isZero(self: Constant) bool {
+        return switch (self) {
+            .int => self.int == 0,
+            .uint => self.uint == 0,
+            .long => self.long == 0,
+            .ulong => self.ulong == 0,
+            .float => self.float == 0.0,
+            .double => self.double == 0.0,
+        };
+    }
+
+    pub fn isNegative(self: Constant) bool {
+        return switch (self) {
+            .int => self.int < 0,
+            .uint => false,
+            .long => self.long < 0,
+            .ulong => false,
+            .float => self.float < 0.0,
+            .double => self.double < 0.0,
+        };
     }
 };
