@@ -56,28 +56,6 @@ pub const Label = struct {
 };
 
 // returns the index of the last entry <= needle
-pub fn binarySearch(items: []const usize, needle: usize) usize {
-    if (items.len == 0) return 0;
-
-    var min: usize = 0;
-    var max: usize = items.len - 1;
-    var result: usize = 0;
-
-    while (min <= max) {
-        const mid = min + (max - min) / 2;
-
-        if (items[mid] <= needle) {
-            result = mid;
-            min = mid + 1;
-        } else if (mid == 0) {
-            break;
-        } else {
-            max = mid - 1;
-        }
-    }
-
-    return result;
-}
 
 fn lastCharOfLine(file: *const lib.File, line_index: usize) usize {
     if (line_index + 1 < file.linemap.items.len) {
@@ -100,8 +78,8 @@ fn printSpan(out: *std.Io.Writer, span: Span, file: ?lib.File, hl: []const u8) l
         const start = @min(span.start, f.source.len);
         const end = start + @min(span.end -| start, f.source.len - start);
 
-        const start_line = binarySearch(f.linemap.items, start);
-        const end_line = @max(binarySearch(f.linemap.items, end), start_line);
+        const start_line = lib.utils.binarySearch(f.linemap.items, start);
+        const end_line = @max(lib.utils.binarySearch(f.linemap.items, end), start_line);
 
         const start_line_first_char = firstCharOfLine(&f, start_line);
         const start_line_last_char = lastCharOfLine(&f, start_line);
@@ -158,24 +136,4 @@ pub fn print(self: *const Diagnostic, state: *const lib.State, out: *std.Io.Writ
     }
 
     try out.writeAll("\n\n");
-}
-
-test "binarySearch" {
-    const expectations = .{
-        .{ .items = &.{ 1, 2, 3, 4, 5 }, .needle = 3, .expected = 2 },
-        .{ .items = &.{ 1, 2, 3, 4, 5 }, .needle = 6, .expected = 4 },
-        .{ .items = &.{ 1, 2, 3, 4, 5 }, .needle = 0, .expected = 0 },
-        .{ .items = &.{ 1, 2, 3, 4, 5 }, .needle = 2, .expected = 1 },
-        .{ .items = &.{ 1, 2, 3, 4, 5 }, .needle = 4, .expected = 3 },
-        .{ .items = &.{ 0, 10, 25, 31, 44, 88, 100 }, .needle = 20, .expected = 1 },
-        .{ .items = &.{ 0, 10, 25, 31, 44, 88, 100 }, .needle = 30, .expected = 2 },
-        .{ .items = &.{ 0, 10, 25, 31, 44, 88, 100 }, .needle = 31, .expected = 3 },
-        .{ .items = &.{ 0, 10, 25, 31, 44, 88, 100 }, .needle = 50, .expected = 4 },
-        .{ .items = &.{ 0, 10, 25, 31, 44, 88, 100 }, .needle = 150, .expected = 6 },
-    };
-
-    for (expectations) |e| {
-        const result = binarySearch(e.items, e.needle);
-        try std.testing.expectEqual(e.expected, result);
-    }
 }

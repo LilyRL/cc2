@@ -37,3 +37,26 @@ pub fn bruteForceDuplicateCheck(comptime T: type, haystack: []const T) bool {
     }
     return false;
 }
+
+pub fn binarySearch(items: []const usize, needle: usize) usize {
+    if (items.len == 0) return 0;
+
+    var min: usize = 0;
+    var max: usize = items.len - 1;
+    var result: usize = 0;
+
+    while (min <= max) {
+        const mid = min + (max - min) / 2;
+
+        if (items[mid] <= needle) {
+            result = mid;
+            min = mid + 1;
+        } else if (mid == 0) {
+            break;
+        } else {
+            max = mid - 1;
+        }
+    }
+
+    return result;
+}

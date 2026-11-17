@@ -10,3 +10,7 @@ zig-pkg
 output
 test.c
 lib.c
+imgui.ini
+libgui.a
+docs/
+vendor/*/docs

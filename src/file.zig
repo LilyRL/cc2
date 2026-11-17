@@ -4,9 +4,9 @@ const lib = @import("root.zig");
 const File = @This();
 
 pub const FileId = struct {
-    raw: u32,
+    raw: usize,
 
-    fn new(raw: u32) FileId {
+    fn new(raw: usize) FileId {
         return .{ .raw = raw };
     }
 };
@@ -32,47 +32,51 @@ fn generateLinemap(source: []const u8, gpa: std.mem.Allocator) lib.AllocError!st
 }
 
 pub const Store = struct {
-    id_to_file: IdToFileMap,
+    list: FileList,
     path_to_id: PathToIdMap,
     gpa: std.mem.Allocator,
 
-    const IdToFileMap = std.AutoHashMap(u64, File);
+    const FileList = std.ArrayList(File);
     const PathToIdMap = std.StringHashMap(FileId);
 
     pub fn init(gpa: std.mem.Allocator) Store {
-        return .{ .id_to_file = IdToFileMap.init(gpa), .path_to_id = PathToIdMap.init(gpa), .gpa = gpa };
+        return .{ .list = FileList.empty, .path_to_id = PathToIdMap.init(gpa), .gpa = gpa };
     }
 
-    pub fn newFile(self: *Store, path: []const u8, name: []const u8, source: []const u8) lib.AllocError!File {
-        const id = self.id_to_file.count();
+    pub fn newFile(self: *Store, path: []const u8, name: []const u8, source: []const u8) lib.AllocError!*File {
+        const id = self.list.items.len;
         const linemap = try generateLinemap(source, self.gpa);
 
-        return .{
+        const file = File{
             .linemap = linemap,
             .source = source,
             .path = path,
             .name = name,
             .id = FileId.new(id),
         };
+
+        try self.list.append(self.gpa, file);
+        try self.path_to_id.put(file.path, file.id);
+        return self.list.lastPtr().?;
     }
 
     pub fn get(self: *const Store, id: FileId) ?File {
-        return self.id_to_file.get(id.raw);
+        if (id.raw >= self.list.items.len) return null;
+
+        return self.list.items[id.raw];
     }
 
     pub fn add(self: *Store, file: File) lib.AllocError!void {
         try self.path_to_id.put(file.path, file.id);
-        try self.id_to_file.put(file.id.raw, file);
+        try self.list.append(self.gpa, file);
     }
 
     pub fn deinit(self: *Store) void {
-        var iter = self.id_to_file.iterator();
-        while (iter.next()) |i| {
-            const value = i.value_ptr;
-            value.linemap.deinit(self.gpa);
+        for (self.list.items) |*file| {
+            file.linemap.deinit(self.gpa);
         }
 
-        self.id_to_file.deinit();
+        self.list.deinit(self.gpa);
         self.path_to_id.deinit();
     }
 };

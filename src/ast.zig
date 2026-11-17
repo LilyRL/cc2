@@ -173,7 +173,30 @@ pub const ForInit = union(enum) {
 };
 
 pub const Switch = struct {
-    pub const CaseSet = std.AutoHashMap(Constant, Span);
+    pub const CaseSet = std.HashMap(Constant, Span, CaseSetContext, 80);
+
+    const CaseSetContext = struct {
+        pub fn hash(_: CaseSetContext, constant: Constant) u64 {
+            return switch (constant) {
+                .int => |v| hashConstantValue(i32, .int, v),
+                .uint => |v| hashConstantValue(u32, .uint, v),
+                .long => |v| hashConstantValue(i64, .long, v),
+                .ulong => |v| hashConstantValue(u64, .ulong, v),
+                .float => |v| hashConstantValue(u32, .float, @bitCast(if (v == 0) @as(f32, 0) else v)),
+                .double => |v| hashConstantValue(u64, .double, @bitCast(if (v == 0) @as(f64, 0) else v)),
+            };
+        }
+
+        pub fn eql(_: CaseSetContext, a: Constant, b: Constant) bool {
+            return std.meta.eql(a, b);
+        }
+    };
+
+    fn hashConstantValue(comptime T: type, tag: Constant.Type, value: T) u64 {
+        var hasher = std.hash.Wyhash.init(@backingInt(tag));
+        hasher.update(std.mem.asBytes(&value));
+        return hasher.final();
+    }
 
     value: *Expr,
     body: *Stmt,

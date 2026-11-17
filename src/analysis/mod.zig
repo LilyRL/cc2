@@ -5,6 +5,9 @@ const declarations = @import("declarations.zig");
 const types = @import("types.zig");
 pub const eval = @import("eval.zig").eval;
 
+pub const resolveAllIdentifiers = declarations.resolveAllIdentifiers;
+pub const checkAllTypes = types.checkAllTypes;
+
 pub const Error = error{ OutOfMemory, Invalid };
 pub fn runAnalysis(program: *lib.ast.Program, state: *lib.State) Error!lib.Symbols {
     try declarations.resolveAllIdentifiers(program, state);
@@ -49,7 +52,7 @@ fn recursivelyProcessStmt(T: type, stmt: *lib.ast.Stmt, state: T, f: *const fn (
     }
 }
 
-fn labelAllLoops(program: *lib.ast.Program, diagnostics: *lib.Diagnostics) Error!void {
+pub fn labelAllLoops(program: *lib.ast.Program, diagnostics: *lib.Diagnostics) Error!void {
     const State = struct {
         closest_breakable: ?lib.Identifier,
         closest_continuable: ?lib.Identifier,
@@ -115,7 +118,7 @@ fn labelAllLoops(program: *lib.ast.Program, diagnostics: *lib.Diagnostics) Error
     }
 }
 
-fn renameAllLabels(program: *lib.ast.Program, interner: *lib.Identifier.Interner) Error!void {
+pub fn renameAllLabels(program: *lib.ast.Program, interner: *lib.Identifier.Interner) Error!void {
     const State = struct {
         function_name: lib.Identifier,
         interner: *lib.Identifier.Interner,
@@ -156,7 +159,7 @@ fn renameAllLabels(program: *lib.ast.Program, interner: *lib.Identifier.Interner
     }
 }
 
-fn checkIfAllGotosPointSomewhereValid(program: *lib.ast.Program, diagnostics: *lib.Diagnostics, gpa: std.mem.Allocator) Error!void {
+pub fn checkIfAllGotosPointSomewhereValid(program: *lib.ast.Program, diagnostics: *lib.Diagnostics, gpa: std.mem.Allocator) Error!void {
     const State = struct {
         labels: *std.AutoHashMap(lib.Identifier, lib.Span),
         diagnostics: *lib.Diagnostics,

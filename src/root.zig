@@ -59,7 +59,6 @@ pub const State = struct {
         const name_owned = try self.arena.dupe(u8, name);
         const path_owned = try self.arena.dupe(u8, path);
         const file_object = try self.files.newFile(path_owned, name_owned, text);
-        try self.files.add(file_object);
         return file_object.id;
     }
 
