@@ -31,10 +31,10 @@ pub fn main(init: std.process.Init) !u8 {
         return 1;
     }
 
-    var state = lib.State.init(gpa, arena.allocator());
+    var state = lib.State.init(gpa, arena.allocator(), io);
     defer state.deinit();
 
-    const file_id = try state.openFile(args.input_path, io);
+    const file_id = try state.openFile(args.input_path);
     var tokens = lexTokens(file_id, &state, stderr) orelse return 1;
 
     if (args.keep_intermediates) {
@@ -49,7 +49,7 @@ pub fn main(init: std.process.Init) !u8 {
         return 0;
     }
 
-    var preprocessed = lib.preprocessTokens(tokens.items, &state, io) catch |e| switch (e) {
+    var preprocessed = state.preprocessTokens(tokens.items) catch |e| switch (e) {
         error.Invalid => {
             for (state.diagnostics.diagnostics.items) |diagnostic| {
                 diagnostic.print(&state, stderr) catch {};
@@ -94,6 +94,9 @@ pub fn main(init: std.process.Init) !u8 {
 
         return 0;
     }
+
+    const tacky = try state.lowerAst(&program);
+    _ = tacky;
 
     return 0;
 }
@@ -146,7 +149,7 @@ fn writeTokensToFile(io: std.Io, args: *const lib.CompilerArgs, file_buffer: []u
 }
 
 fn parseProgram(tokens: []const lib.Token, state: *lib.State, stderr: *std.Io.Writer) ?lib.ast.Program {
-    return lib.parse(tokens, state) catch |e| switch (e) {
+    return state.parse(tokens) catch |e| switch (e) {
         error.Invalid => {
             for (state.diagnostics.diagnostics.items) |diagnostic| {
                 diagnostic.print(state, stderr) catch {};

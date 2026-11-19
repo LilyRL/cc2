@@ -9,6 +9,18 @@ pub const Symbol = struct {
     attributes: SymbolAttributes,
     ty: lib.types.Type,
     declared_at: lib.Span,
+
+    pub fn temporary(ty: lib.Type) Symbol {
+        return .{
+            .attributes = .local,
+            .ty = ty,
+            .declared_at = .{
+                .start = 0,
+                .end = 0,
+                .source = .dummy(),
+            },
+        };
+    }
 };
 
 pub const SymbolAttributes = union(enum) {

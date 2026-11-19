@@ -102,6 +102,12 @@ pub const Interner = struct {
         return self.intern(new_str);
     }
 
+    pub fn addSuffixStr(self: *Interner, base: Identifier, suffix_str: []const u8) lib.AllocError!Identifier {
+        const base_str = self.get(base).?;
+        const new_str = try self.arena.print("{s}.{s}", .{ base_str, suffix_str });
+        return self.intern(new_str);
+    }
+
     pub fn deinit(self: *Interner) void {
         self.str_to_id.deinit(self.gpa);
         self.id_to_str.deinit();

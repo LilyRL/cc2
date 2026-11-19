@@ -218,10 +218,10 @@ fn resolveExpression(expr: *ast.Expr, state: *ResolveState) Error!void {
             try resolveExpression(c.if_false, state);
         },
         .postfix => |p| {
-            try resolveExpression(p.expr, state);
+            try resolveExpression(p.target, state);
         },
         .prefix => |p| {
-            try resolveExpression(p.expr, state);
+            try resolveExpression(p.target, state);
         },
         .unary => |u| {
             try resolveExpression(u.expr, state);

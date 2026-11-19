@@ -17,6 +17,13 @@ pub const CodeSource = struct {
             .is_generated = false,
         };
     }
+
+    pub fn dummy() CodeSource {
+        return .{
+            .file_id = .{ .raw = std.math.maxInt(usize) },
+            .is_generated = true,
+        };
+    }
 };
 
 pub fn preprocessTokens(tokens: []const Token, state: *lib.State, io: std.Io) Error!std.ArrayList(Token) {
@@ -421,7 +428,7 @@ const Preprocessor = struct {
     }
 
     fn evaluateCondition(self: *Preprocessor, args: []const u8, directive_span: lib.Span) Error!bool {
-        var tokens = try lib.lex(args, directive_span.source, self.state);
+        var tokens = try lib.lexer.lex(args, directive_span.source, self.state);
         defer tokens.deinit(self.gpa);
 
         var expanded = std.ArrayList(Token).empty;
@@ -684,7 +691,7 @@ const Preprocessor = struct {
             }
         }
 
-        const file = try self.state.openFile(resolved_path, self.io);
+        const file = try self.state.openFile(resolved_path);
         var tokens = try self.state.lex(file);
         defer tokens.deinit(self.gpa);
 
@@ -794,7 +801,7 @@ const Preprocessor = struct {
     }
 
     fn lexSingle(self: *Preprocessor, arg: []const u8, span: lib.Span, description: []const u8) Error!Token {
-        var tokens = try lib.lex(arg, span.source, self.state);
+        var tokens = try lib.lexer.lex(arg, span.source, self.state);
         defer tokens.deinit(self.gpa);
 
         if (tokens.items.len != 1) {
@@ -836,7 +843,7 @@ const Preprocessor = struct {
     }
 
     fn parseMacro(self: *Preprocessor, args: []const u8, span: lib.Span) Error!Macro {
-        var tokens_list = try lib.lex(args, span.source, self.state);
+        var tokens_list = try lib.lexer.lex(args, span.source, self.state);
         defer tokens_list.deinit(self.gpa);
 
         if (tokens_list.items.len == 0) {

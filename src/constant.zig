@@ -95,6 +95,17 @@ pub const Constant = union(Constant.Type) {
         return @bitCast(truncated);
     }
 
+    pub fn fromInt(int: u32, result_type: Type) Constant {
+        return switch (result_type) {
+            .int => .{ .int = @intCast(int) },
+            .uint => .{ .uint = int },
+            .long => .{ .long = @intCast(int) },
+            .ulong => .{ .ulong = @intCast(int) },
+            .float => .{ .float = @floatFromInt(int) },
+            .double => .{ .double = @floatFromInt(int) },
+        };
+    }
+
     pub fn toInt(self: Constant) i128 {
         return switch (self) {
             .int => self.int,

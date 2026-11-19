@@ -11,11 +11,10 @@ const State = struct {
     arena: std.mem.Allocator,
 };
 
-pub fn checkAllTypes(program: *ast.Program, diagnostics: *lib.Diagnostics, gpa: std.mem.Allocator, arena: std.mem.Allocator) Error!lib.Symbols {
-    var symbols = lib.Symbols.init(gpa);
+pub fn checkAllTypes(program: *ast.Program, diagnostics: *lib.Diagnostics, gpa: std.mem.Allocator, arena: std.mem.Allocator, symbols: *lib.Symbols) Error!void {
     const state = State{
         .diagnostics = diagnostics,
-        .symbols = &symbols,
+        .symbols = symbols,
         .gpa = gpa,
         .arena = arena,
     };
@@ -30,8 +29,6 @@ pub fn checkAllTypes(program: *ast.Program, diagnostics: *lib.Diagnostics, gpa: 
     if (diagnostics.diagnostics.items.len != 0) {
         return Error.Invalid;
     }
-
-    return symbols;
 }
 
 fn checkGlobalVariableDeclaration(decl: *const ast.VariableDeclaration, state: State) Error!void {
@@ -351,8 +348,8 @@ fn checkExpr(expr: *ast.Expr, state: State) Error!void {
             }
         },
         .prefix, .postfix => |p| {
-            try checkExpr(p.expr, state);
-            expr.ty = p.expr.ty;
+            try checkExpr(p.target, state);
+            expr.ty = p.target.ty;
         },
         .conditional => |c| {
             try checkExpr(c.cond, state);

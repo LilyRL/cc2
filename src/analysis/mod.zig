@@ -9,18 +9,16 @@ pub const resolveAllIdentifiers = declarations.resolveAllIdentifiers;
 pub const checkAllTypes = types.checkAllTypes;
 
 pub const Error = error{ OutOfMemory, Invalid };
-pub fn runAnalysis(program: *lib.ast.Program, state: *lib.State) Error!lib.Symbols {
+pub fn runAnalysis(program: *lib.ast.Program, state: *lib.State) Error!void {
     try declarations.resolveAllIdentifiers(program, state);
     try labelAllLoops(program, &state.diagnostics);
     try renameAllLabels(program, &state.identifiers);
     try checkIfAllGotosPointSomewhereValid(program, &state.diagnostics, state.gpa);
-    const symbols = try types.checkAllTypes(program, &state.diagnostics, state.gpa, state.arena);
+    try types.checkAllTypes(program, &state.diagnostics, state.gpa, state.arena, &state.symbols);
 
     if (!state.diagnostics.isEmpty()) {
         return Error.Invalid;
     }
-
-    return symbols;
 }
 
 fn recursivelyProcessStmt(T: type, stmt: *lib.ast.Stmt, state: T, f: *const fn (*lib.ast.Stmt, T) Error!T) Error!void {

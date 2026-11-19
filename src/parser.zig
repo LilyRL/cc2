@@ -516,7 +516,7 @@ const Parser = struct {
         const start = self.currentSpan();
         const expr = try self.parseAtom();
         const span = start.join(expr.span);
-        return self.newExpr(.{ .prefix = .{ .op = op, .expr = expr } }, span);
+        return self.newExpr(.{ .prefix = .{ .op = op, .target = expr } }, span);
     }
 
     fn unary(self: *Self, operator: ast.UnaryOperator) Error!*Expr {
@@ -539,7 +539,7 @@ const Parser = struct {
             _ = self.next();
 
             const span = expr.span.join(tok.span);
-            new_expr = try self.newExpr(.{ .postfix = .{ .op = op, .expr = new_expr } }, span);
+            new_expr = try self.newExpr(.{ .postfix = .{ .op = op, .target = new_expr } }, span);
         }
 
         return new_expr;

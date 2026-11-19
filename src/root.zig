@@ -15,17 +15,16 @@ pub const Symbols = symbols.Symbols;
 pub const Symbol = symbols.Symbol;
 pub const Type = types.Type;
 
-pub const lex = @import("lexer.zig").lex;
-pub const parse = @import("parser.zig").parse;
-pub const preprocessTokens = preprocessor.preprocessTokens;
-
 pub const ast = @import("ast.zig");
 pub const types = @import("types.zig");
 pub const ansi = @import("ansi.zig");
 pub const utils = @import("utils.zig");
 pub const analysis = @import("analysis/mod.zig");
+pub const parser = @import("parser.zig");
+pub const lexer = @import("lexer.zig");
 pub const preprocessor = @import("preprocessor/mod.zig");
 pub const symbols = @import("symbols.zig");
+pub const tacky = @import("tacky.zig");
 
 pub const AllocError = std.mem.Allocator.Error;
 pub const WriterError = std.Io.Writer.Error;
@@ -36,14 +35,18 @@ pub const State = struct {
     gpa: std.mem.Allocator,
     files: Files,
     diagnostics: Diagnostics,
+    symbols: Symbols,
+    io: std.Io,
 
-    pub fn init(gpa: std.mem.Allocator, arena: std.mem.Allocator) State {
+    pub fn init(gpa: std.mem.Allocator, arena: std.mem.Allocator, io: std.Io) State {
         return .{
             .identifiers = Identifier.Interner.init(arena, gpa),
             .arena = arena,
             .gpa = gpa,
             .files = Files.init(gpa),
             .diagnostics = Diagnostics.init(arena, gpa),
+            .io = io,
+            .symbols = Symbols.init(gpa),
         };
     }
 
@@ -55,6 +58,23 @@ pub const State = struct {
         return tokens;
     }
 
+    pub fn preprocessTokens(self: *State, tokens: []const Token) preprocessor.Error!std.ArrayList(Token) {
+        return preprocessor.preprocessTokens(tokens, self, self.io);
+    }
+
+    pub fn parse(self: *State, tokens: []const Token) parser.Error!ast.Program {
+        return parser.parse(tokens, self);
+    }
+
+    pub fn runAnalysis(self: *State, program: *ast.Program) analysis.Error!void {
+        try analysis.runAnalysis(program, self);
+        self.symbols = symbols;
+    }
+
+    pub fn lowerAst(self: *State, program: *const ast.Program) tacky.Error!tacky.Program {
+        return tacky.lowerProgram(program, self);
+    }
+
     pub fn createFile(self: *State, text: []const u8, path: []const u8, name: []const u8) AllocError!FileId {
         const name_owned = try self.arena.dupe(u8, name);
         const path_owned = try self.arena.dupe(u8, path);
@@ -63,7 +83,7 @@ pub const State = struct {
     }
 
     pub const OpenFileError = AllocError || std.Io.Reader.Error || std.Io.File.OpenError || std.Io.File.LengthError;
-    pub fn openFile(self: *State, name: []const u8, io: std.Io) OpenFileError!FileId {
+    pub fn openFile(self: *State, name: []const u8) OpenFileError!FileId {
         const canonical_path = try std.fs.path.resolveAlloc(self.gpa, &.{name});
         defer self.gpa.free(canonical_path);
 
@@ -72,10 +92,10 @@ pub const State = struct {
         }
 
         const cwd = std.Io.Dir.cwd();
-        const file = try cwd.openFile(io, name, .{});
-        const length = try file.length(io);
+        const file = try cwd.openFile(self.io, name, .{});
+        const length = try file.length(self.io);
         var buf = try self.arena.alloc(u8, length);
-        var file_reader = file.reader(io, buf);
+        var file_reader = file.reader(self.io, buf);
         try file_reader.interface.readSliceAll(buf[0..]);
 
         return self.createFile(buf, canonical_path, name);

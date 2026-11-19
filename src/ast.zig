@@ -51,6 +51,14 @@ pub const UnaryOperator = enum {
             else => false,
         };
     }
+
+    pub fn name(self: UnaryOperator) []const u8 {
+        return switch (self) {
+            .bitwise_not => "bitwise_not",
+            .negate => "negate",
+            .not => "not",
+        };
+    }
 };
 pub const BinaryOperator = enum {
     add,
@@ -110,6 +118,40 @@ pub const BinaryOperator = enum {
             else => false,
         };
     }
+
+    pub fn name(self: BinaryOperator) []const u8 {
+        return switch (self) {
+            .add => "add",
+            .sub => "sub",
+            .mul => "mul",
+            .div => "div",
+            .rem => "rem",
+            .shl => "shl",
+            .shr => "shr",
+            .bit_and => "bit_and",
+            .bit_xor => "bit_xor",
+            .bit_or => "bit_or",
+            .@"and" => "and",
+            .@"or" => "or",
+            .eq => "eq",
+            .ne => "ne",
+            .lt => "lt",
+            .le => "le",
+            .gt => "gt",
+            .ge => "ge",
+            .assign => "assign",
+            .add_assign => "add_assign",
+            .sub_assign => "sub_assign",
+            .mul_assign => "mul_assign",
+            .div_assign => "div_assign",
+            .rem_assign => "rem_assign",
+            .bit_and_assign => "bit_and_assign",
+            .bit_xor_assign => "bit_xor_assign",
+            .bit_or_assign => "bit_or_assign",
+            .shl_assign => "shl_assign",
+            .shr_assign => "shr_assign",
+        };
+    }
 };
 
 pub const Expr = struct {
@@ -118,7 +160,7 @@ pub const Expr = struct {
     ty: lib.Type,
 
     pub const Tag = union(enum) {
-        const Fix = struct { op: IncDec, expr: *Expr };
+        const Fix = struct { op: IncDec, target: *Expr };
 
         variable: Identifier,
         literal: Constant,
@@ -304,12 +346,12 @@ pub const Formatter = struct {
             .prefix => |p| {
                 try formatIncDec(p.op, writer);
                 try writer.writeAll("(");
-                try self.formatExpression(p.expr, writer);
+                try self.formatExpression(p.target, writer);
                 try writer.writeAll(")");
             },
             .postfix => |p| {
                 try writer.writeAll("(");
-                try self.formatExpression(p.expr, writer);
+                try self.formatExpression(p.target, writer);
                 try formatIncDec(p.op, writer);
                 try writer.writeAll(")");
             },

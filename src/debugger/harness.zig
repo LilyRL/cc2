@@ -21,13 +21,13 @@ pub fn compile(init: std.process.Init, app_state: *AppState) !void {
     defer stderr.flush() catch {};
 
     const args = try lib.CompilerArgs.parse(init.minimal.args, gpa, stdout, stderr);
-    var state = lib.State.init(gpa, arena.allocator());
+    var state = lib.State.init(gpa, arena.allocator(), init.io);
     errdefer app_state.compiler_state = state;
 
-    const file_id = try state.openFile(args.input_path, io);
+    const file_id = try state.openFile(args.input_path);
     const tokens = try state.lex(file_id);
-    const preprocessed = try lib.preprocessTokens(tokens.items, &state, io);
-    const program = try lib.parse(preprocessed.items, &state);
+    const preprocessed = try state.preprocessTokens(tokens.items);
+    const program = try state.parse(preprocessed.items);
 
     try runAnalysis(&state, app_state, &program);
 
@@ -92,8 +92,8 @@ fn checkIfAllGotosPointSomewhereValid(last: *const lib.ast.Program, state: *lib.
 
 fn checkTypes(last: *const lib.ast.Program, state: *lib.State, app_state: *AppState) lib.analysis.Error!lib.ast.Program {
     var new = try cloneProgram(last, state.arena);
-    const symbols = try lib.analysis.checkAllTypes(&new, &state.diagnostics, state.gpa, state.arena);
-    app_state.symbols = symbols;
+    try lib.analysis.checkAllTypes(&new, &state.diagnostics, state.gpa, state.arena, &state.symbols);
+    app_state.symbols = app_state.compiler_state.symbols;
     return new;
 }
 
@@ -284,11 +284,11 @@ const ProgramCloner9000 = struct {
                 } },
                 .prefix => |prefix| .{ .prefix = .{
                     .op = prefix.op,
-                    .expr = try self.cloneExpr(prefix.expr),
+                    .target = try self.cloneExpr(prefix.target),
                 } },
                 .postfix => |postfix| .{ .postfix = .{
                     .op = postfix.op,
-                    .expr = try self.cloneExpr(postfix.expr),
+                    .target = try self.cloneExpr(postfix.target),
                 } },
                 .conditional => |conditional| .{ .conditional = .{
                     .cond = try self.cloneExpr(conditional.cond),
