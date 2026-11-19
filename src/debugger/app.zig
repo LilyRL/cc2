@@ -3,43 +3,76 @@ const lib = @import("cc2");
 const zgui = @import("zgui");
 const harness = @import("harness.zig");
 
+pub const SourceRange = struct {
+    start: usize,
+    end: usize,
+    span: lib.Span,
+};
+
 pub const State = struct {
     dockspace_id: u32,
-    files: []lib.File,
-    tokens: std.ArrayList(lib.Token),
-    formatted_tokens: []FormattedToken,
-    preprocessed_tokens: std.ArrayList(lib.Token),
-    ast: lib.ast.Program,
-    analysis: std.ArrayList(AnalysisStage),
     compiler_state: lib.State,
     symbols: lib.Symbols,
+    gpa: std.mem.Allocator,
+    arena: std.mem.Allocator,
 
     line_height: f32,
+    space_width: f32,
 
-    files_tab_state: struct { selected_file: usize },
-    tokens_tab_state: struct { selected_token: ?*lib.Token },
-    preprocessing_tab_state: struct { selected_token: ?*lib.Token },
-    ast_tab_state: struct { selected: ?AstFragment },
-    analysis_tab_state: struct { stage: usize, selected: ?AstFragment },
+    files: struct {
+        selected: usize,
+        list: []lib.File,
+    },
+    tokens: struct {
+        selected: ?*lib.Token,
+        list: std.ArrayList(lib.Token),
+        formatted: []FormattedToken,
+    },
+    preprocessed: struct {
+        selected: ?*lib.Token,
+        tokens: std.ArrayList(lib.Token),
+        formatted: []FormattedToken,
+    },
+    parsed: struct {
+        selected: ?AstFragment,
+        program: lib.ast.Program,
+    },
+    analysis: struct {
+        selected_stage: usize,
+        selected_fragment: ?AstFragment,
+        stages: std.ArrayList(AnalysisStage),
+    },
 
     fn deinit(self: *State) void {
-        self.tokens.deinit(self.compiler_state.gpa);
-        self.preprocessed_tokens.deinit(self.compiler_state.gpa);
+        self.tokens.list.deinit(self.gpa);
+        self.preprocessed.tokens.deinit(self.gpa);
         self.compiler_state.deinit();
-        self.analysis.deinit(self.compiler_state.gpa);
+        self.analysis.stages.deinit(self.gpa);
     }
 };
 
 pub const AnalysisStage = struct {
     name: []const u8,
     program: lib.ast.Program,
+    normalised_source: []const u8 = "",
 };
 
-const AstFragment = union(enum) {
+pub const AstFragment = union(enum) {
     expr: *lib.ast.Expr,
     stmt: *lib.ast.Stmt,
     variable: *lib.ast.VariableDeclaration,
     func: *lib.ast.FunctionDeclaration,
+
+    pub fn id(self: AstFragment) i32 {
+        const ptr: *void = switch (self) {
+            .expr => |e| @ptrCast(e),
+            .stmt => |s| @ptrCast(s),
+            .variable => |v| @ptrCast(v),
+            .func => |f| @ptrCast(f),
+        };
+
+        return @intCast(@intFromPtr(ptr) % std.math.maxInt(i32));
+    }
 };
 
 const FormattedToken = struct {
@@ -50,28 +83,31 @@ const FormattedToken = struct {
     whitespace_before: f32,
 };
 
-var state: State = .{
+pub var state: State = .{
     .dockspace_id = 129873,
     // SAFETY: these are all overwritten in compile()
-    .files = undefined,
-    .tokens = undefined,
-    .formatted_tokens = undefined,
-    .preprocessed_tokens = undefined,
-    .ast = undefined,
-    .analysis = undefined,
     .compiler_state = undefined,
     .symbols = undefined,
+    .gpa = undefined,
+    .arena = undefined,
 
     .line_height = 0.0,
+    .space_width = 0.0,
 
-    .files_tab_state = .{ .selected_file = 0 },
-    .tokens_tab_state = .{ .selected_token = null },
-    .preprocessing_tab_state = .{ .selected_token = null },
-    .ast_tab_state = .{ .selected = null },
-    .analysis_tab_state = .{ .stage = 0, .selected = null },
+    .files = .{ .selected = 0, .list = undefined },
+    .tokens = .{ .selected = null, .formatted = undefined, .list = undefined },
+    .preprocessed = .{ .selected = null, .formatted = undefined, .tokens = undefined },
+    .parsed = .{
+        .selected = null,
+        .program = undefined,
+    },
+    .analysis = .{ .selected_stage = 0, .selected_fragment = null, .stages = undefined },
 };
 
 pub fn init(proc_init: std.process.Init) void {
+    state.gpa = proc_init.gpa;
+    state.arena = proc_init.arena.allocator();
+
     setupDocking();
     harness.compile(proc_init, &state) catch |e| {
         switch (e) {
@@ -91,17 +127,22 @@ pub fn init(proc_init: std.process.Init) void {
         }
     };
 
-    state.formatted_tokens = proc_init.arena.allocator().alloc(FormattedToken, state.tokens.items.len) catch @panic("out of memory");
-
     const space_size = zgui.calcTextSize(" ", .{});
-    const space_width = space_size[0];
     state.line_height = space_size[1];
+    state.space_width = space_size[0];
+
+    state.tokens.formatted = formatTokenList(state.tokens.list.items);
+    state.preprocessed.formatted = formatTokenList(state.preprocessed.tokens.items);
+}
+
+fn formatTokenList(tokens: []lib.Token) []FormattedToken {
+    const output = state.compiler_state.arena.alloc(FormattedToken, tokens.len) catch @panic("out of memory");
 
     var last_file: ?lib.FileId = null;
     var last_end: usize = 0;
-    for (state.tokens.items, 0..) |*token, i| {
+    for (tokens, 0..) |*token, i| {
         const file_id = token.span.source.file_id;
-        const file = state.files[file_id.raw];
+        const file = state.files.list[file_id.raw];
 
         if (last_file == null or last_file.?.raw != file_id.raw) last_end = 0;
         last_file = file_id;
@@ -117,21 +158,22 @@ pub fn init(proc_init: std.process.Init) void {
                 },
                 '\r' => {},
                 '\t' => whitespace_before += 4,
-                ' ' => whitespace_before += 1,
-                else => whitespace_before = 0,
+                else => whitespace_before += 1,
             }
         }
 
         last_end = token.span.end;
 
-        state.formatted_tokens[i] = .{
+        output[i] = .{
             .color = tokenColor(token.*),
             .str = tokenString(token.*, &state.compiler_state) catch @panic("out of memory"),
             .newlines_before = newlines_before,
-            .whitespace_before = @as(f32, @floatFromInt(whitespace_before)) * space_width,
+            .whitespace_before = @as(f32, @floatFromInt(whitespace_before)) * state.space_width,
             .ptr = token,
         };
     }
+
+    return output;
 }
 
 fn setupDocking() void {
@@ -145,6 +187,8 @@ fn setupDocking() void {
 
     zgui.dockBuilderDockWindow("Files", main_id);
     zgui.dockBuilderDockWindow("Tokens", main_id);
+    zgui.dockBuilderDockWindow("Preprocessed", main_id);
+    zgui.dockBuilderDockWindow("Parsed", main_id);
     zgui.dockBuilderDockWindow("Inspector", left_id);
     zgui.dockBuilderFinish(state.dockspace_id);
 }
@@ -155,6 +199,7 @@ pub fn update() bool {
 
     renderFileTab();
     renderTokenTab();
+    renderPreprocessedTab();
 
     return false;
 }
@@ -171,7 +216,7 @@ fn renderCurrentFile() bool {
 
     if (!visible) return false;
 
-    const file = state.files[state.files_tab_state.selected_file];
+    const file = state.files.list[state.files.selected];
     _ = zgui.beginChild("file_src", .{});
     defer zgui.endChild();
 
@@ -184,22 +229,28 @@ fn renderFileInspector() void {
     _ = zgui.begin("Inspector", .{});
     defer zgui.end();
 
-    for (state.files, 0..) |file, i| {
+    for (state.files.list, 0..) |file, i| {
         const name = zgui.formatZ("{s}", .{file.path});
         if (zgui.button(name, .{})) {
-            state.files_tab_state.selected_file = i;
+            state.files.selected = i;
         }
     }
 }
 
 fn renderTokenTab() void {
-    if (renderTokenList()) {
-        renderTokenInspector();
+    if (renderTokenList(state.tokens.formatted, &state.tokens.selected, "Tokens")) {
+        renderTokenInspector(state.tokens.selected);
     }
 }
 
-fn renderTokenList() bool {
-    const visible = zgui.begin("Tokens", .{});
+fn renderPreprocessedTab() void {
+    if (renderTokenList(state.preprocessed.formatted, &state.preprocessed.selected, "Preprocessed")) {
+        renderTokenInspector(state.preprocessed.selected);
+    }
+}
+
+fn renderTokenList(list: []FormattedToken, selected: *?*lib.Token, name: [:0]const u8) bool {
+    const visible = zgui.begin(name, .{});
     defer zgui.end();
 
     if (!visible) return false;
@@ -212,7 +263,7 @@ fn renderTokenList() bool {
     zgui.pushStyleVar2f(.{ .idx = .frame_padding, .v = .{ 0, 0 } });
     defer zgui.popStyleVar(.{});
 
-    for (state.formatted_tokens, 0..) |token, i| {
+    for (list, 0..) |token, i| {
         if (i != 0) {
             if (token.newlines_before == 0) {
                 zgui.sameLine(.{ .spacing = token.whitespace_before });
@@ -231,18 +282,18 @@ fn renderTokenList() bool {
         defer zgui.popId();
 
         if (zgui.button(token.str, .{})) {
-            state.tokens_tab_state.selected_token = token.ptr;
+            selected.* = token.ptr;
         }
     }
 
     return true;
 }
 
-fn renderTokenInspector() void {
+fn renderTokenInspector(selected_token: ?*lib.Token) void {
     _ = zgui.begin("Inspector", .{});
     defer zgui.end();
 
-    if (state.tokens_tab_state.selected_token) |token| {
+    if (selected_token) |token| {
         zgui.text("{s}", .{@tagName(token.tag)});
 
         switch (token.tag) {
@@ -254,9 +305,9 @@ fn renderTokenInspector() void {
         }
 
         const file = state.compiler_state.files.get(token.span.source.file_id).?;
-        zgui.text("This token originated in {s}", .{file.path});
+        zgui.text("originated in {s}", .{file.path});
         if (token.span.source.is_generated)
-            zgui.text("This token is the result of macro expansion.", .{});
+            zgui.text("result of macro expansion", .{});
     } else {
         zgui.text("No token selected.", .{});
     }
@@ -271,16 +322,25 @@ fn zguiColor(c: u32) u32 {
     return (@as(u32, a) << 24) | (@as(u32, b) << 16) | (@as(u32, g) << 8) | r;
 }
 
+pub const hl_keyword: u32 = zguiColor(0x7788AAFF);
+pub const hl_operator: u32 = zguiColor(0x7A7A7AFF);
+pub const hl_type: u32 = zguiColor(0x679f68FF);
+pub const hl_string: u32 = zguiColor(0x708090FF);
+pub const hl_directive: u32 = zguiColor(0x6987c5FF);
+pub const hl_ident: u32 = zguiColor(0xCCCCCCFF);
+pub const hl_literal: u32 = zguiColor(0xAAAAAAFF);
+pub const hl_highlight: u32 = zguiColor(0xFFD866FF);
+
 fn tokenColor(token: lib.Token) u32 {
-    switch (token.tag) {
-        .@"return", .@"if", .@"else", .goto, .do, .@"while", .@"for", .@"switch", .case, .default, .@"break", .@"continue", .static, .@"extern" => return zguiColor(0x7788AAFF),
-        .open_paren, .close_paren, .open_brace, .close_brace, .semicolon, .tilde, .hyphen, .add, .asterisk, .slash, .percent, .ampersand, .caret, .pipe, .lshift, .rshift, .bang, .ampersand_ampersand, .pipe_pipe, .equal_equal, .bang_equal, .less_than, .less_equal, .greater_than, .greater_equal, .question_mark, .colon, .comma, .equal, .add_equal, .sub_equal, .mul_equal, .div_equal, .rem_equal, .bit_and_equal, .bit_xor_equal, .bit_or_equal, .lshift_equal, .rshift_equal, .increment, .decrement => return zguiColor(0x7A7A7AFF),
-        .int, .long, .void, .float, .double, .signed, .unsigned => return zguiColor(0x679f68FF),
+    return switch (token.tag) {
+        .@"return", .@"if", .@"else", .goto, .do, .@"while", .@"for", .@"switch", .case, .default, .@"break", .@"continue", .static, .@"extern" => hl_keyword,
+        .open_paren, .close_paren, .open_brace, .close_brace, .semicolon, .tilde, .hyphen, .add, .asterisk, .slash, .percent, .ampersand, .caret, .pipe, .lshift, .rshift, .bang, .ampersand_ampersand, .pipe_pipe, .equal_equal, .bang_equal, .less_than, .less_equal, .greater_than, .greater_equal, .question_mark, .colon, .comma, .equal, .add_equal, .sub_equal, .mul_equal, .div_equal, .rem_equal, .bit_and_equal, .bit_xor_equal, .bit_or_equal, .lshift_equal, .rshift_equal, .increment, .decrement => hl_operator,
+        .int, .long, .void, .float, .double, .signed, .unsigned => hl_type,
         .literal, .inf_float, .inf_double, .nan_float, .nan_double => return zguiColor(0xAAAAAAFF),
-        .string => return zguiColor(0x708090FF),
-        .directive => return zguiColor(0x6987c5FF),
-        .ident => return zguiColor(0xCCCCCCFF),
-    }
+        .string => hl_string,
+        .directive => hl_directive,
+        .ident => hl_ident,
+    };
 }
 
 fn tokenString(self: lib.Token, compiler_state: *lib.State) lib.AllocError![:0]const u8 {

@@ -31,10 +31,10 @@ pub fn compile(init: std.process.Init, app_state: *AppState) !void {
 
     try runAnalysis(&state, app_state, &program);
 
-    app_state.tokens = tokens;
-    app_state.preprocessed_tokens = preprocessed;
-    app_state.ast = program;
-    app_state.files = state.files.list.items;
+    app_state.tokens.list = tokens;
+    app_state.preprocessed.tokens = preprocessed;
+    app_state.parsed.program = program;
+    app_state.files.list = state.files.list.items;
     app_state.compiler_state = state;
 
     return;
@@ -59,7 +59,7 @@ fn runAnalysis(state: *lib.State, app_state: *AppState, program: *const lib.ast.
         last = &stages.lastPtr().?.program;
     }
 
-    app_state.analysis = stages;
+    app_state.analysis.stages = stages;
 }
 
 fn resolveAllIdentifiers(last: *const lib.ast.Program, state: *lib.State, app_state: *AppState) lib.analysis.Error!lib.ast.Program {
@@ -261,9 +261,6 @@ const ProgramCloner9000 = struct {
         const cloned = try self.allocator.create(ast.Expr);
         cloned.* = .{
             .span = expr.span,
-            // Expression types are `undefined` until the type-checking stage.
-            // Copy them as-is instead of switching on the union tag, which
-            // would trap on a parsed-but-not-yet-checked expression.
             .ty = expr.ty,
             .tag = switch (expr.tag) {
                 .variable => |identifier| .{ .variable = identifier },
