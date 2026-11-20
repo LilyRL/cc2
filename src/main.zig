@@ -95,8 +95,8 @@ pub fn main(init: std.process.Init) !u8 {
         return 0;
     }
 
-    const tacky = try state.lowerAst(&program);
-    _ = tacky;
+    var tacky = try state.lowerAst(&program);
+    defer tacky.deinit(gpa);
 
     return 0;
 }

@@ -105,6 +105,7 @@ pub const State = struct {
         self.diagnostics.deinit();
         self.identifiers.deinit();
         self.files.deinit();
+        self.symbols.deinit();
     }
 };
 

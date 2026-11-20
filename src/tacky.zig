@@ -1,7 +1,19 @@
 const lib = @import("root.zig");
 const std = @import("std");
 
-pub const Program = struct { declarations: std.ArrayList(TopLevel) };
+pub const Program = struct {
+    declarations: std.ArrayList(TopLevel),
+
+    pub fn deinit(self: *Program, allocator: std.mem.Allocator) void {
+        for (self.declarations.items) |*declaration| {
+            switch (declaration.*) {
+                .function => |*function| function.body.deinit(allocator),
+                .variable => {},
+            }
+        }
+        self.declarations.deinit(allocator);
+    }
+};
 
 pub const TopLevel = union(enum) {
     function: Function,
