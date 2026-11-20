@@ -19,7 +19,6 @@ validate_only: bool,
 tacky_only: bool,
 codegen_only: bool,
 dont_assemble: bool,
-keep_intermediates: bool,
 
 no_bounds_checks: bool,
 wrap_overflow: bool,
@@ -43,7 +42,6 @@ pub fn default() Self {
         .tacky_only = false,
         .codegen_only = false,
         .dont_assemble = false,
-        .keep_intermediates = false,
 
         .no_bounds_checks = false,
         .wrap_overflow = false,
@@ -62,7 +60,6 @@ const NamedArg = enum {
     tacky_only,
     codegen_only,
     dont_assemble,
-    keep_intermediates,
     generate_object,
     no_bounds_checks,
     wrap_overflow,
@@ -79,8 +76,6 @@ const table = [_]struct { []const u8, NamedArg }{
     .{ "--tacky", .tacky_only },
     .{ "--codegen", .codegen_only },
     .{ "-S", .dont_assemble },
-    .{ "--keep-intermediates", .keep_intermediates },
-    .{ "-K", .keep_intermediates },
     .{ "-o", .generate_object },
     .{ "--object", .generate_object },
     .{ "--no-bounds-checks", .no_bounds_checks },
@@ -93,7 +88,6 @@ fn printHelp(writer: anytype) lib.WriterError!void {
     try writer.writeAll("Options:\n");
     try writer.writeAll("  --help, -h                     Show this help message\n");
     try writer.writeAll("  --output <file>                Specify output file path\n");
-    try writer.writeAll("  --keep-intermediates, -K       Keep intermediate files\n");
     try writer.writeAll("  --lex                          Only lex the input file\n");
     try writer.writeAll("  --parse                        Only parse the input file\n");
     try writer.writeAll("  --validate                     Only validate the input file\n");
@@ -141,7 +135,6 @@ pub fn parse(in: std.process.Args, gpa: std.mem.Allocator, stdout: *std.Io.Write
             .tacky_only => args.tacky_only = true,
             .codegen_only => args.codegen_only = true,
             .dont_assemble => args.dont_assemble = true,
-            .keep_intermediates => args.keep_intermediates = true,
             .generate_object => args.generate_object = true,
             .no_bounds_checks => args.no_bounds_checks = true,
             .wrap_overflow => args.wrap_overflow = true,
