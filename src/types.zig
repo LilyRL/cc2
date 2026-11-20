@@ -28,6 +28,13 @@ pub const Type = union(enum) {
         };
     }
 
+    pub fn isInteger(self: Type) bool {
+        return switch (self) {
+            .int, .long, .uint, .ulong => true,
+            else => false,
+        };
+    }
+
     pub fn isSignedInteger(self: Type) bool {
         return switch (self) {
             .int, .long => true,

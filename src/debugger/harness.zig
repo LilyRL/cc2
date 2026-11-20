@@ -43,7 +43,7 @@ pub fn compile(init: std.process.Init, app_state: *AppState) !void {
 }
 
 fn runAnalysis(state: *lib.State, app_state: *AppState, program: *const lib.ast.Program) lib.analysis.Error!void {
-    const StageFunction = *const fn (*const lib.ast.Program, *lib.State, *AppState) lib.analysis.Error!lib.ast.Program;
+    const StageFunction = *const fn (*const lib.ast.Program, *lib.State) lib.analysis.Error!lib.ast.Program;
 
     var stages = std.ArrayList(app.AnalysisStage).empty;
     errdefer stages.deinit(state.gpa);
@@ -53,7 +53,7 @@ fn runAnalysis(state: *lib.State, app_state: *AppState, program: *const lib.ast.
     const functions: []const StageFunction = &.{ resolveAllIdentifiers, labelAllLoops, renameAllLabels, checkIfAllGotosPointSomewhereValid, checkTypes };
     const names: []const []const u8 = &.{ "resolve identifiers", "label loops", "rename labels", "check if gotos point somewhere valid", "check types" };
     for (functions, names) |f, name| {
-        const new = try f(last, state, app_state);
+        const new = try f(last, state);
         try stages.append(state.gpa, .{
             .name = name,
             .program = new,
@@ -64,38 +64,33 @@ fn runAnalysis(state: *lib.State, app_state: *AppState, program: *const lib.ast.
     app_state.analysis.stages = stages;
 }
 
-fn resolveAllIdentifiers(last: *const lib.ast.Program, state: *lib.State, app_state: *AppState) lib.analysis.Error!lib.ast.Program {
-    _ = app_state;
+fn resolveAllIdentifiers(last: *const lib.ast.Program, state: *lib.State) lib.analysis.Error!lib.ast.Program {
     var new = try cloneProgram(last, state.arena);
     try lib.analysis.resolveAllIdentifiers(&new, state);
     return new;
 }
 
-fn labelAllLoops(last: *const lib.ast.Program, state: *lib.State, app_state: *AppState) lib.analysis.Error!lib.ast.Program {
-    _ = app_state;
+fn labelAllLoops(last: *const lib.ast.Program, state: *lib.State) lib.analysis.Error!lib.ast.Program {
     var new = try cloneProgram(last, state.arena);
     try lib.analysis.labelAllLoops(&new, &state.diagnostics);
     return new;
 }
 
-fn renameAllLabels(last: *const lib.ast.Program, state: *lib.State, app_state: *AppState) lib.analysis.Error!lib.ast.Program {
-    _ = app_state;
+fn renameAllLabels(last: *const lib.ast.Program, state: *lib.State) lib.analysis.Error!lib.ast.Program {
     var new = try cloneProgram(last, state.arena);
     try lib.analysis.renameAllLabels(&new, &state.identifiers);
     return new;
 }
 
-fn checkIfAllGotosPointSomewhereValid(last: *const lib.ast.Program, state: *lib.State, app_state: *AppState) lib.analysis.Error!lib.ast.Program {
-    _ = app_state;
+fn checkIfAllGotosPointSomewhereValid(last: *const lib.ast.Program, state: *lib.State) lib.analysis.Error!lib.ast.Program {
     var new = try cloneProgram(last, state.arena);
     try lib.analysis.checkIfAllGotosPointSomewhereValid(&new, &state.diagnostics, state.gpa);
     return new;
 }
 
-fn checkTypes(last: *const lib.ast.Program, state: *lib.State, app_state: *AppState) lib.analysis.Error!lib.ast.Program {
+fn checkTypes(last: *const lib.ast.Program, state: *lib.State) lib.analysis.Error!lib.ast.Program {
     var new = try cloneProgram(last, state.arena);
     try lib.analysis.checkAllTypes(&new, &state.diagnostics, state.gpa, state.arena, &state.symbols);
-    app_state.symbols = app_state.compiler_state.symbols;
     return new;
 }
 

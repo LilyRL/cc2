@@ -10,7 +10,99 @@ pub fn renderTackyTab(state: *app.State) void {
 
     if (!visible) return;
 
+    zgui.pushStyleVar2f(.{ .idx = .frame_padding, .v = .{ 0, 0 } });
     renderTacky(state);
+    zgui.popStyleVar(.{});
+
+    renderTackyInspector(state);
+}
+
+fn renderTackyInspector(state: *app.State) void {
+    _ = zgui.begin("Inspector", .{});
+    defer zgui.end();
+
+    const fragment = state.tacky.selected;
+
+    if (fragment) |f| {
+        switch (f) {
+            .symbol => |s| {
+                const name = state.compiler_state.identifiers.get(s).?;
+                if (state.compiler_state.symbols.get(s)) |symbol| {
+                    const ty = @tagName(symbol.ty);
+
+                    switch (symbol.attributes) {
+                        .function => |func| zgui.text("function {s}\ndefined: {}\nglobal: {}\nreturn type: {s}", .{ name, func.defined, func.global, ty }),
+                        .local => zgui.text("local {s}\ntype: {s}", .{ name, ty }),
+                        .static => |static_variable| {
+                            zgui.text("static variable {s}\nglobal: {}\ntype: {s}", .{ name, static_variable.global, ty });
+                            switch (static_variable.init) {
+                                .constant => |static_init| switch (static_init) {
+                                    .int => |n| zgui.text("init: int({d})", .{n}),
+                                    .uint => |n| zgui.text("init: uint({d})", .{n}),
+                                    .long => |n| zgui.text("init: long({d})", .{n}),
+                                    .ulong => |n| zgui.text("init: ulong({d})", .{n}),
+                                    .float => |n| zgui.text("init: float({d})", .{n}),
+                                    .double => |n| zgui.text("init: double({d})", .{n}),
+                                },
+                                .none => zgui.text("init: none", .{}),
+                                .tentitive => zgui.text("init: tentitively 0", .{}),
+                            }
+                        },
+                    }
+
+                    if (state.compiler_state.files.get(symbol.declared_at.source.file_id)) |file| {
+                        zgui.text("declared at: {d}..{d} in {s}", .{ symbol.declared_at.start, symbol.declared_at.end, file.path });
+                    }
+                    if (symbol.declared_at.source.is_generated) {
+                        zgui.text("generated", .{});
+                    }
+                } else {
+                    zgui.text("label {s}", .{name});
+                }
+            },
+            .constant => |c| {
+                switch (c) {
+                    .int => |n| zgui.text("constant: int({d})", .{n}),
+                    .uint => |n| zgui.text("constant: uint({d})", .{n}),
+                    .long => |n| zgui.text("constant: long({d})", .{n}),
+                    .ulong => |n| zgui.text("constant: ulong({d})", .{n}),
+                    .float => |n| zgui.text("constant: float({d})", .{n}),
+                    .double => |n| zgui.text("constant: double({d})", .{n}),
+                }
+
+                renderConstantDetails(c);
+            },
+        }
+    } else {
+        zgui.text("Nothing selected.", .{});
+    }
+}
+
+fn renderConstantDetails(constant: lib.Constant) void {
+    switch (constant) {
+        .int => |value| {
+            const bits: u32 = @bitCast(value);
+            zgui.text("binary: 0b{b:0>32}\noctal: 0o{o:0>11}\nhex: 0x{x:0>8}", .{ bits, bits, bits });
+        },
+        .uint => |value| {
+            zgui.text("binary: 0b{b:0>32}\noctal: 0o{o:0>11}\nhex: 0x{x:0>8}", .{ value, value, value });
+        },
+        .long => |value| {
+            const bits: u64 = @bitCast(value);
+            zgui.text("binary: 0b{b:0>64}\noctal: 0o{o:0>22}\nhex: 0x{x:0>16}", .{ bits, bits, bits });
+        },
+        .ulong => |value| {
+            zgui.text("binary: 0b{b:0>64}\noctal: 0o{o:0>22}\nhex: 0x{x:0>16}", .{ value, value, value });
+        },
+        .float => |value| {
+            const bits: u32 = @bitCast(value);
+            zgui.text("binary: 0b{b:0>32}", .{bits});
+        },
+        .double => |value| {
+            const bits: u64 = @bitCast(value);
+            zgui.text("binary: 0b{b:0>64}", .{bits});
+        },
+    }
 }
 
 fn renderTacky(state: *app.State) void {
@@ -23,7 +115,7 @@ fn renderTacky(state: *app.State) void {
 }
 
 fn renderFunction(function: tacky.Function, state: *app.State) void {
-    const symbol = state.symbols.get(function.name).?;
+    const symbol = state.compiler_state.symbols.get(function.name).?;
     const return_type = symbol.ty;
 
     typeLabel(return_type);
@@ -45,39 +137,43 @@ fn renderFunction(function: tacky.Function, state: *app.State) void {
 
     opLabel("):");
 
-    newline();
     zgui.indent(.{ .indent_w = state.space_width * 4.0 });
-    for (function.body.items) |instruction| {
+    newline();
+    for (function.body.items, 0..) |instruction, i| {
+        const id = i + function.name.id * 1000;
+        zgui.pushIntId(@intCast(id));
+        defer zgui.popId();
         renderInstruction(instruction, state);
         newline();
     }
     zgui.unindent(.{ .indent_w = state.space_width * 4.0 });
     gapLine(state);
+    newline();
 }
 
 fn renderInstruction(instruction: tacky.Instruction, state: *app.State) void {
     switch (instruction) {
         .binary => |b| {
-            renderValue(b.dst, state);
+            renderValue(b.dst, state, 1);
             opLabel("=");
             instructionLabel(@tagName(b.op));
-            renderValue(b.lhs, state);
-            renderValue(b.rhs, state);
+            renderValue(b.lhs, state, 2);
+            renderValue(b.rhs, state, 3);
         },
         .unary => |u| {
-            renderValue(u.dst, state);
+            renderValue(u.dst, state, 1);
             opLabel("=");
             instructionLabel(@tagName(u.op));
-            renderValue(u.src, state);
+            renderValue(u.src, state, 2);
         },
         .convert => |c| {
-            renderValue(c.dst, state);
+            renderValue(c.dst, state, 1);
             opLabel("=");
             instructionLabel("convert");
-            renderValue(c.src, state);
+            renderValue(c.src, state, 2);
         },
         .call => |c| {
-            renderValue(c.dst, state);
+            renderValue(c.dst, state, 1);
             opLabel("=");
             instructionLabel("call");
             symbolButton(c.name, state);
@@ -88,15 +184,15 @@ fn renderInstruction(instruction: tacky.Instruction, state: *app.State) void {
                     opLabel(", ");
                 }
 
-                renderValue(arg, state);
+                renderValue(arg, state, @intCast(i));
             }
 
             opLabel(")");
         },
         .copy => |c| {
-            renderValue(c.dst, state);
+            renderValue(c.dst, state, 1);
             opLabel("=");
-            renderValue(c.src, state);
+            renderValue(c.src, state, 2);
         },
         .jmp => |to| {
             instructionLabel("jmp");
@@ -104,13 +200,13 @@ fn renderInstruction(instruction: tacky.Instruction, state: *app.State) void {
         },
         .jnz => |j| {
             instructionLabel("jnz");
-            renderValue(j.cond, state);
+            renderValue(j.cond, state, 1);
             opLabel("->");
             symbolButton(j.target, state);
         },
         .jz => |j| {
             instructionLabel("jz");
-            renderValue(j.cond, state);
+            renderValue(j.cond, state, 1);
             opLabel("->");
             symbolButton(j.target, state);
         },
@@ -122,7 +218,7 @@ fn renderInstruction(instruction: tacky.Instruction, state: *app.State) void {
         },
         .ret => |value| {
             instructionLabel("ret");
-            renderValue(value, state);
+            renderValue(value, state, 1);
         },
         .sign_extend => |op| renderSrcDst("sign extend", op, state),
         .zero_extend => |op| renderSrcDst("zero extend", op, state),
@@ -133,7 +229,9 @@ fn renderInstruction(instruction: tacky.Instruction, state: *app.State) void {
     newline();
 }
 
-fn renderValue(value: lib.tacky.Value, state: *app.State) void {
+fn renderValue(value: lib.tacky.Value, state: *app.State, id: i32) void {
+    zgui.pushIntId(id);
+    defer zgui.popId();
     switch (value) {
         .variable => |name| symbolButton(name, state),
         .constant => |constant| constantButton(constant, state),
@@ -163,10 +261,10 @@ fn coloredButton(comptime fmt: []const u8, args: anytype, color: u32) bool {
 }
 
 fn renderSrcDst(instruction_name: []const u8, src_dst: lib.tacky.Instruction.SrcDst, state: *app.State) void {
-    renderValue(src_dst.dst, state);
+    renderValue(src_dst.dst, state, 1);
     opLabel("=");
     instructionLabel(instruction_name);
-    renderValue(src_dst.src, state);
+    renderValue(src_dst.src, state, 2);
 }
 
 fn symbolButton(name: lib.Identifier, state: *app.State) void {
@@ -207,5 +305,5 @@ fn newline() void {
 }
 
 fn gapLine(state: *app.State) void {
-    zgui.dummy(.{ .h = state.line_height, .w = 0.0 });
+    zgui.dummy(.{ .h = state.line_height * 2.0, .w = 0.0 });
 }

@@ -26,7 +26,6 @@ pub const SourceRange = struct {
 pub const State = struct {
     dockspace_id: u32,
     compiler_state: lib.State,
-    symbols: lib.Symbols,
     gpa: std.mem.Allocator,
     arena: std.mem.Allocator,
 
@@ -102,7 +101,6 @@ pub var state: State = .{
     .dockspace_id = 129873,
     // SAFETY: these are all overwritten in compile()
     .compiler_state = undefined,
-    .symbols = undefined,
     .gpa = undefined,
     .arena = undefined,
 
