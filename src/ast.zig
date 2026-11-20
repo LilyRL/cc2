@@ -65,7 +65,7 @@ pub const BinaryOperator = enum {
     sub,
     mul,
     div,
-    rem,
+    mod,
     shl,
     shr,
     bit_and,
@@ -90,6 +90,13 @@ pub const BinaryOperator = enum {
     bit_or_assign,
     shl_assign,
     shr_assign,
+
+    pub fn isBitwise(self: BinaryOperator) bool {
+        return switch (self) {
+            .shl, .shr, .bit_and, .bit_or, .bit_xor => true,
+            else => false,
+        };
+    }
 
     pub fn isCompoundAssign(self: BinaryOperator) bool {
         return switch (self) {
@@ -125,7 +132,7 @@ pub const BinaryOperator = enum {
             .sub => "sub",
             .mul => "mul",
             .div => "div",
-            .rem => "rem",
+            .mod => "rem",
             .shl => "shl",
             .shr => "shr",
             .bit_and => "bit_and",
@@ -397,7 +404,7 @@ pub const Formatter = struct {
             .sub => "-",
             .mul => "*",
             .div => "/",
-            .rem => "%",
+            .mod => "%",
             .shl => "<<",
             .shr => ">>",
             .bit_and => "&",

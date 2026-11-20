@@ -692,7 +692,7 @@ const Parser = struct {
             .sub_assign => .sub,
             .mul_assign => .mul,
             .div_assign => .div,
-            .rem_assign => .rem,
+            .rem_assign => .mod,
             .bit_and_assign => .bit_and,
             .bit_xor_assign => .bit_xor,
             .bit_or_assign => .bit_or,
@@ -965,7 +965,7 @@ fn binopPrecedence(op: ast.BinaryOperator) usize {
         .gt, .ge, .lt, .le => 8,
         .shl, .shr => 9,
         .add, .sub => 10,
-        .mul, .div, .rem => 11,
+        .mul, .div, .mod => 11,
     };
 }
 
@@ -999,7 +999,7 @@ fn tokenToBinaryOperator(token: Token) ?ast.BinaryOperator {
         .hyphen => .sub,
         .asterisk => .mul,
         .slash => .div,
-        .percent => .rem,
+        .percent => .mod,
 
         else => null,
     };

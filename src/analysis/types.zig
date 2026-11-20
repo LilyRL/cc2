@@ -262,10 +262,21 @@ fn checkStmt(stmt: *ast.Stmt, state: State, function_return_type: lib.Type) Erro
             try convertTo(e, function_return_type, state.arena);
         },
         .label => |l| try checkStmt(l.stmt, state, function_return_type),
-        .case => |c| try checkStmt(c.stmt, state, function_return_type),
+        .case => |c| {
+            if (!c.value.ty().isInteger()) {
+                try state.diagnostics.addMessage(.typecheck, "switch case value must be an integer", c.header_span);
+            }
+
+            try checkStmt(c.stmt, state, function_return_type);
+        },
         .default_case => |d| try checkStmt(d.stmt, state, function_return_type),
         .@"switch" => |s| {
             try checkExpr(s.value, state);
+
+            if (!s.value.ty.isInteger()) {
+                try state.diagnostics.addMessage(.typecheck, "switch case value must be an integer", s.value.span);
+            }
+
             try checkStmt(s.body, state, function_return_type);
         },
         .@"if" => |i| {
@@ -315,7 +326,7 @@ fn checkExpr(expr: *ast.Expr, state: State) Error!void {
             try checkExpr(u.expr, state);
 
             if (u.expr.ty.isFloatingPoint() and u.op.isBitwise()) {
-                try state.diagnostics.addMessage(.analysis, "bitwise operator on floating point value", expr.span);
+                try state.diagnostics.addMessage(.typecheck, "bitwise operator on floating point value", expr.span);
             }
 
             expr.ty = switch (u.op) {
@@ -326,6 +337,16 @@ fn checkExpr(expr: *ast.Expr, state: State) Error!void {
         .binary => |b| {
             try checkExpr(b.lhs, state);
             try checkExpr(b.rhs, state);
+
+            const is_float = b.lhs.ty.isFloatingPoint() or b.rhs.ty.isFloatingPoint();
+
+            if (is_float and b.op.isBitwise()) {
+                try state.diagnostics.addMessage(.typecheck, "bitwise operator on floating point value", expr.span);
+            }
+
+            if (is_float and b.op == .mod) {
+                try state.diagnostics.addMessage(.typecheck, "cannot use modulus on floating point", expr.span);
+            }
 
             if (b.op.isLogical()) {
                 expr.ty = .int;
@@ -338,6 +359,7 @@ fn checkExpr(expr: *ast.Expr, state: State) Error!void {
             }
 
             const common_type = b.lhs.ty.common(b.rhs.ty);
+
             try convertTo(b.lhs, common_type, state.arena);
             try convertTo(b.rhs, common_type, state.arena);
 

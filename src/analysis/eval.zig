@@ -66,7 +66,7 @@ pub fn eval(expr: *Expr, diagnostics: *lib.Diagnostics) Error!Constant {
                     try diagnostics.addMessage(.consteval, message, expr.span);
                     return Error.Invalid;
                 },
-                .rem => rem(lhs, rhs) catch |e| {
+                .mod => rem(lhs, rhs) catch |e| {
                     const message: []const u8 = switch (e) {
                         error.ByZero => "cannot divide by zero",
                         error.NonInt => "cannot apply remainder operator to a non-integer",
@@ -166,7 +166,7 @@ fn exprType(expr: *const Expr) ?Constant.Type {
         .binary => |b| switch (b.op) {
             .@"and", .@"or", .eq, .ne, .lt, .le, .gt, .ge => .int,
             .shl, .shr => exprType(b.lhs),
-            .add, .sub, .mul, .div, .rem, .bit_and, .bit_xor, .bit_or => binaryType(b.lhs, b.rhs),
+            .add, .sub, .mul, .div, .mod, .bit_and, .bit_xor, .bit_or => binaryType(b.lhs, b.rhs),
             .assign,
             .add_assign,
             .sub_assign,
