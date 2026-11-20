@@ -27,15 +27,17 @@ pub fn compile(init: std.process.Init, app_state: *AppState) !void {
     const file_id = try state.openFile(args.input_path);
     const tokens = try state.lex(file_id);
     const preprocessed = try state.preprocessTokens(tokens.items);
-    const program = try state.parse(preprocessed.items);
+    const parsed = try state.parse(preprocessed.items);
 
-    try runAnalysis(&state, app_state, &program);
+    try runAnalysis(&state, app_state, &parsed);
+    const tacky = try state.lowerAst(&app_state.analysis.stages.last().?.program);
 
     app_state.tokens.list = tokens;
     app_state.preprocessed.tokens = preprocessed;
-    app_state.parsed.program = program;
+    app_state.parsed.program = parsed;
     app_state.files.list = state.files.list.items;
     app_state.compiler_state = state;
+    app_state.tacky.program = tacky;
 
     return;
 }

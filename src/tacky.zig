@@ -90,7 +90,7 @@ pub const Value = union(enum) {
 };
 
 pub const Instruction = union(enum) {
-    const SrcDst = struct { src: Value, dst: Value };
+    pub const SrcDst = struct { src: Value, dst: Value };
 
     ret: Value,
     unary: struct { op: lib.ast.UnaryOperator, src: Value, dst: Value },
@@ -353,6 +353,7 @@ fn lowerExpr(expr: *lib.ast.Expr, instructions: *Instructions, state: *lib.State
                 const lhs = try lowerExpr(b.lhs, instructions, state);
                 const rhs = try lowerExpr(b.rhs, instructions, state);
                 try instructions.binary(.fromAst(b.op), lhs, rhs, dst);
+                return dst;
             }
         },
         .prefix => |p| {
