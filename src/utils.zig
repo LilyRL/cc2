@@ -38,6 +38,7 @@ pub fn bruteForceDuplicateCheck(comptime T: type, haystack: []const T) bool {
     return false;
 }
 
+// returns the index of the last entry <= needle
 pub fn binarySearch(items: []const usize, needle: usize) usize {
     if (items.len == 0) return 0;
 

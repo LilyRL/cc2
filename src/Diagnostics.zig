@@ -55,8 +55,6 @@ pub const Label = struct {
     message: []const u8,
 };
 
-// returns the index of the last entry <= needle
-
 fn lastCharOfLine(file: *const lib.File, line_index: usize) usize {
     if (line_index + 1 < file.linemap.items.len) {
         return file.linemap.items[line_index + 1] - 1;
