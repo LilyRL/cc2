@@ -11,22 +11,22 @@ const State = struct {
     arena: std.mem.Allocator,
 };
 
-pub fn checkAllTypes(program: *ast.Program, diagnostics: *lib.Diagnostics, gpa: std.mem.Allocator, arena: std.mem.Allocator, symbols: *lib.Symbols) Error!void {
-    const state = State{
-        .diagnostics = diagnostics,
-        .symbols = symbols,
-        .gpa = gpa,
-        .arena = arena,
+pub fn checkAllTypes(program: *ast.Program, compiler_state: *lib.State) Error!void {
+    const check_state = State{
+        .diagnostics = &compiler_state.diagnostics,
+        .symbols = &compiler_state.symbols,
+        .gpa = compiler_state.gpa,
+        .arena = compiler_state.arena,
     };
 
     for (program.declarations) |decl| {
         switch (decl) {
-            .variable => |*v| try checkGlobalVariableDeclaration(v, state),
-            .function => |*f| try checkFunctionDeclaration(f, state),
+            .variable => |*v| try checkGlobalVariableDeclaration(v, check_state),
+            .function => |*f| try checkFunctionDeclaration(f, check_state),
         }
     }
 
-    if (diagnostics.diagnostics.items.len != 0) {
+    if (compiler_state.diagnostics.diagnostics.items.len != 0) {
         return Error.Invalid;
     }
 }

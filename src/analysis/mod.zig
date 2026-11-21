@@ -8,15 +8,28 @@ const switch_cases = @import("switch.zig");
 
 pub const resolveAllIdentifiers = declarations.resolveAllIdentifiers;
 pub const checkAllTypes = types.checkAllTypes;
+pub const collectAllSwitchCases = switch_cases.collectAllSwitchCases;
 
 pub const Error = error{ OutOfMemory, Invalid };
+
+pub const Stage = struct {
+    name: []const u8,
+    run: *const fn (*lib.ast.Program, *lib.State) Error!void,
+};
+
+pub const stages = [_]Stage{
+    .{ .name = "resolve identifiers", .run = declarations.resolveAllIdentifiers },
+    .{ .name = "label loops", .run = labelAllLoops },
+    .{ .name = "rename labels", .run = renameAllLabels },
+    .{ .name = "check if gotos point somewhere valid", .run = checkIfAllGotosPointSomewhereValid },
+    .{ .name = "check types", .run = types.checkAllTypes },
+    .{ .name = "collect switch cases", .run = switch_cases.collectAllSwitchCases },
+};
+
 pub fn runAnalysis(program: *lib.ast.Program, state: *lib.State) Error!void {
-    try switch_cases.collectAllSwitchCases(program, state);
-    try declarations.resolveAllIdentifiers(program, state);
-    try labelAllLoops(program, &state.diagnostics);
-    try renameAllLabels(program, &state.identifiers);
-    try checkIfAllGotosPointSomewhereValid(program, &state.diagnostics, state.gpa);
-    try types.checkAllTypes(program, &state.diagnostics, state.gpa, state.arena, &state.symbols);
+    for (stages) |stage| {
+        try stage.run(program, state);
+    }
 
     if (!state.diagnostics.isEmpty()) {
         return Error.Invalid;
@@ -52,7 +65,7 @@ pub fn recursivelyProcessStmt(T: type, stmt: *lib.ast.Stmt, state: T, f: *const 
     }
 }
 
-pub fn labelAllLoops(program: *lib.ast.Program, diagnostics: *lib.Diagnostics) Error!void {
+pub fn labelAllLoops(program: *lib.ast.Program, compiler_state: *lib.State) Error!void {
     const State = struct {
         closest_breakable: ?lib.Identifier,
         closest_continuable: ?lib.Identifier,
@@ -110,7 +123,7 @@ pub fn labelAllLoops(program: *lib.ast.Program, diagnostics: *lib.Diagnostics) E
         if (f.body) |body| {
             for (body) |item| {
                 switch (item) {
-                    .stmt => |s| try recursivelyProcessStmt(State, s, State.new(diagnostics), State.process),
+                    .stmt => |s| try recursivelyProcessStmt(State, s, State.new(&compiler_state.diagnostics), State.process),
                     .decl => {},
                 }
             }
@@ -118,7 +131,7 @@ pub fn labelAllLoops(program: *lib.ast.Program, diagnostics: *lib.Diagnostics) E
     }
 }
 
-pub fn renameAllLabels(program: *lib.ast.Program, interner: *lib.Identifier.Interner) Error!void {
+pub fn renameAllLabels(program: *lib.ast.Program, compiler_state: *lib.State) Error!void {
     const State = struct {
         function_name: lib.Identifier,
         interner: *lib.Identifier.Interner,
@@ -151,7 +164,7 @@ pub fn renameAllLabels(program: *lib.ast.Program, interner: *lib.Identifier.Inte
         if (f.body) |body| {
             for (body) |item| {
                 switch (item) {
-                    .stmt => |s| try recursivelyProcessStmt(State, s, State.new(f.name, interner), State.process),
+                    .stmt => |s| try recursivelyProcessStmt(State, s, State.new(f.name, &compiler_state.identifiers), State.process),
                     .decl => {},
                 }
             }
@@ -159,7 +172,7 @@ pub fn renameAllLabels(program: *lib.ast.Program, interner: *lib.Identifier.Inte
     }
 }
 
-pub fn checkIfAllGotosPointSomewhereValid(program: *lib.ast.Program, diagnostics: *lib.Diagnostics, gpa: std.mem.Allocator) Error!void {
+pub fn checkIfAllGotosPointSomewhereValid(program: *lib.ast.Program, compiler_state: *lib.State) Error!void {
     const State = struct {
         labels: *std.AutoHashMap(lib.Identifier, lib.Span),
         diagnostics: *lib.Diagnostics,
@@ -201,20 +214,20 @@ pub fn checkIfAllGotosPointSomewhereValid(program: *lib.ast.Program, diagnostics
     var func_iter = program.functionIter();
     while (func_iter.next()) |func| {
         if (func.body) |body| {
-            var labels = std.AutoHashMap(lib.Identifier, lib.Span).init(gpa);
+            var labels = std.AutoHashMap(lib.Identifier, lib.Span).init(compiler_state.gpa);
             defer labels.deinit();
-            const state = State{ .diagnostics = diagnostics, .labels = &labels };
+            const label_state = State{ .diagnostics = &compiler_state.diagnostics, .labels = &labels };
 
             for (body) |item| {
                 switch (item) {
-                    .stmt => |s| try recursivelyProcessStmt(State, s, state, State.collectLabels),
+                    .stmt => |s| try recursivelyProcessStmt(State, s, label_state, State.collectLabels),
                     .decl => {},
                 }
             }
 
             for (body) |item| {
                 switch (item) {
-                    .stmt => |s| try recursivelyProcessStmt(State, s, state, State.checkGotos),
+                    .stmt => |s| try recursivelyProcessStmt(State, s, label_state, State.checkGotos),
                     .decl => {},
                 }
             }
