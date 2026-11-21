@@ -19,6 +19,7 @@ pub const Stage = struct {
 
 pub const stages = [_]Stage{
     .{ .name = "resolve identifiers", .run = declarations.resolveAllIdentifiers },
+    .{ .name = "check for nested functions", .run = checkForNestedFunctions },
     .{ .name = "label loops", .run = labelAllLoops },
     .{ .name = "rename labels", .run = renameAllLabels },
     .{ .name = "check if gotos point somewhere valid", .run = checkIfAllGotosPointSomewhereValid },
@@ -62,6 +63,53 @@ pub fn recursivelyProcessStmt(T: type, stmt: *lib.ast.Stmt, state: T, f: *const 
         .@"while", .do_while => |w| {
             try recursivelyProcessStmt(T, w.body, new_state, f);
         },
+    }
+}
+
+pub fn checkForNestedFunctions(program: *lib.ast.Program, compiler_state: *lib.State) Error!void {
+    const State = struct {
+        diagnostics: *lib.Diagnostics,
+
+        const Self = @This();
+
+        fn process(stmt: *lib.ast.Stmt, state: Self) Error!Self {
+            switch (stmt.tag) {
+                .compound => |block| try checkNestedFunctionsInBlock(block, state.diagnostics),
+                else => {},
+            }
+            return state;
+        }
+    };
+
+    var functions = program.functionIter();
+    while (functions.next()) |func| {
+        if (func.body) |body| {
+            try checkNestedFunctionsInBlock(body, &compiler_state.diagnostics);
+
+            const state = State{ .diagnostics = &compiler_state.diagnostics };
+            for (body) |item| {
+                switch (item) {
+                    .stmt => |stmt| try recursivelyProcessStmt(State, stmt, state, State.process),
+                    .decl => {},
+                }
+            }
+        }
+    }
+}
+
+fn checkNestedFunctionsInBlock(block: lib.ast.Block, diagnostics: *lib.Diagnostics) Error!void {
+    for (block) |item| {
+        switch (item) {
+            .decl => |decl| switch (decl) {
+                .function => |func| {
+                    if (func.body != null) {
+                        try diagnostics.addMessage(.analysis, "function definition is not allowed in local scope", func.span);
+                    }
+                },
+                .variable => {},
+            },
+            .stmt => {},
+        }
     }
 }
 
