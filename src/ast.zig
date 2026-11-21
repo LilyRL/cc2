@@ -252,7 +252,7 @@ pub const Switch = struct {
     label: Identifier,
 
     case_set: CaseSet,
-    cases: []SwitchCase,
+    cases: std.ArrayList(SwitchCase),
     default_case: ?Identifier,
 };
 

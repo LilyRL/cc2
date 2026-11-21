@@ -4,12 +4,14 @@ const std = @import("std");
 const declarations = @import("declarations.zig");
 const types = @import("types.zig");
 pub const eval = @import("eval.zig").eval;
+const switch_cases = @import("switch.zig");
 
 pub const resolveAllIdentifiers = declarations.resolveAllIdentifiers;
 pub const checkAllTypes = types.checkAllTypes;
 
 pub const Error = error{ OutOfMemory, Invalid };
 pub fn runAnalysis(program: *lib.ast.Program, state: *lib.State) Error!void {
+    try switch_cases.collectAllSwitchCases(program, state);
     try declarations.resolveAllIdentifiers(program, state);
     try labelAllLoops(program, &state.diagnostics);
     try renameAllLabels(program, &state.identifiers);
@@ -21,7 +23,7 @@ pub fn runAnalysis(program: *lib.ast.Program, state: *lib.State) Error!void {
     }
 }
 
-fn recursivelyProcessStmt(T: type, stmt: *lib.ast.Stmt, state: T, f: *const fn (*lib.ast.Stmt, T) Error!T) Error!void {
+pub fn recursivelyProcessStmt(T: type, stmt: *lib.ast.Stmt, state: T, f: *const fn (*lib.ast.Stmt, T) Error!T) Error!void {
     const new_state = try f(stmt, state);
     switch (stmt.tag) {
         .@"return", .expr, .null, .goto, .@"break", .@"continue" => {},

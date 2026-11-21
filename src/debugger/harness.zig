@@ -177,17 +177,12 @@ const ProgramCloner9000 = struct {
     }
 
     fn cloneSwitch(self: *Self, switch_stmt: *const ast.Switch) std.mem.Allocator.Error!ast.Switch {
-        const cases = try self.allocator.alloc(ast.SwitchCase, switch_stmt.cases.len);
-        for (switch_stmt.cases, 0..) |case, i| {
-            cases[i] = case;
-        }
-
         var cloned = ast.Switch{
             .value = try self.cloneExpr(switch_stmt.value),
             .body = try self.cloneStmt(switch_stmt.body),
             .label = switch_stmt.label,
             .case_set = ast.Switch.CaseSet.init(self.allocator),
-            .cases = cases,
+            .cases = try switch_stmt.cases.clone(self.allocator),
             .default_case = switch_stmt.default_case,
         };
 

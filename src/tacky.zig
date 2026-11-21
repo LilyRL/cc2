@@ -575,7 +575,7 @@ fn lowerStmt(stmt: *lib.ast.Stmt, instructions: *Instructions, state: *lib.State
             const is_equal = try instructions.createTemporary("switch_case_is_equal", .int);
             const break_label = try state.identifiers.addSuffixStr(s.label, "break");
 
-            for (s.cases) |case| {
+            for (s.cases.items) |case| {
                 const case_value: Value = .{ .constant = case.value };
                 try instructions.binary(.eq, case_value, result, is_equal);
                 try instructions.jnz(is_equal, case.ident);

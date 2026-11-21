@@ -191,7 +191,7 @@ const Parser = struct {
                             .label = try self.identifiers.random("switch"),
 
                             .case_set = ast.Switch.CaseSet.init(self.gpa),
-                            .cases = &[0]ast.SwitchCase{},
+                            .cases = std.ArrayList(ast.SwitchCase).empty,
                             .default_case = null,
                         },
                     }, span);
