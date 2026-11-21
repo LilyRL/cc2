@@ -86,7 +86,7 @@ fn printSpan(out: *std.Io.Writer, span: Span, file: ?lib.File, hl: []const u8) l
         const end_line_first_char = firstCharOfLine(&f, end_line);
         const end_line_last_char = lastCharOfLine(&f, end_line);
 
-        try out.print("    --> {s}:{d}:{d}\n", .{ f.path, start_line + 1, start - start_line_first_char });
+        try out.print("    --> {s}{s}:{d}:{d}{s}\n", .{ ansi.fg.high_intensity.white, f.path, start_line + 1, start - start_line_first_char, ansi.reset });
         try out.print("{d: >4} |  {s}{s}{s}\n", .{ start_line + 1, f.source[start_line_first_char..start], hl, f.source[start..@max(start, @min(start_line_last_char, end))] });
 
         if (end_line > start_line + 1) {
@@ -127,12 +127,12 @@ pub fn print(self: *const Diagnostic, state: *const lib.State, out: *std.Io.Writ
     try out.writeAll(ansi.reset);
 
     const file = state.files.get(self.span.source.file_id);
-    try printSpan(out, self.span, file, ansi.fg.underline.red);
+    try printSpan(out, self.span, file, ansi.fg.red);
 
     for (self.labels) |label| {
         try out.writeAll("\n\n");
         try out.print("{s}note{s}: {s}{s}{s}\n", .{ ansi.fg.blue, ansi.reset, ansi.fg.high_intensity.white, label.message, ansi.reset });
-        try printSpan(out, label.span, file, ansi.fg.underline.blue);
+        try printSpan(out, label.span, file, ansi.fg.blue);
     }
 
     try out.writeAll("\n\n");
