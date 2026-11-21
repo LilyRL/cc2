@@ -87,18 +87,18 @@ fn printSpan(out: *std.Io.Writer, span: Span, file: ?lib.File, hl: []const u8) l
         const end_line_last_char = lastCharOfLine(&f, end_line);
 
         try out.print("    --> {s}:{d}:{d}\n", .{ f.path, start_line + 1, start - start_line_first_char });
-        try out.print("{d: >4} |  {s}{s}{s}", .{ start_line + 1, f.source[start_line_first_char..start], hl, f.source[start..@max(start, @min(start_line_last_char, end))] });
+        try out.print("{d: >4} |  {s}{s}{s}\n", .{ start_line + 1, f.source[start_line_first_char..start], hl, f.source[start..@max(start, @min(start_line_last_char, end))] });
 
         if (end_line > start_line + 1) {
             for (start_line + 1..end_line) |i| {
                 const line_first_char = f.linemap.items[i];
                 const line_last_char = lastCharOfLine(&f, i);
-                try out.print("{d:0>4} |  {s}\n", .{ i + 1, f.source[line_first_char..line_last_char] });
+                try out.print("{s}{d: >4} |  {s}{s}\n", .{ ansi.reset, i + 1, hl, f.source[line_first_char..line_last_char] });
             }
         }
 
         if (end_line != start_line) {
-            try out.print("{d:0>4} |  {s}{s}{s}", .{ end_line, f.source[end_line_first_char..end], ansi.reset, f.source[end..end_line_last_char] });
+            try out.print("{s}{d: >4} |  {s}{s}{s}{s}", .{ ansi.reset, end_line, hl, f.source[end_line_first_char..end], ansi.reset, f.source[end..end_line_last_char] });
         } else {
             try out.print("{s}{s}", .{ ansi.reset, f.source[end..end_line_last_char] });
         }
