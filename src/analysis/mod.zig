@@ -103,7 +103,7 @@ fn checkNestedFunctionsInBlock(block: lib.ast.Block, diagnostics: *lib.Diagnosti
             .decl => |decl| switch (decl) {
                 .function => |func| {
                     if (func.body != null) {
-                        try diagnostics.addMessage(.analysis, "function definition is not allowed in local scope", func.span);
+                        try diagnostics.addMessage(.analysis, "function definition is not allowed in local scope", func.name_span);
                     }
                 },
                 .variable => {},
