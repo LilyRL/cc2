@@ -26,6 +26,7 @@ pub const stages = [_]Stage{
     .{ .name = "check if gotos point somewhere valid", .run = checkIfAllGotosPointSomewhereValid },
     .{ .name = "check types", .run = types.checkAllTypes },
     .{ .name = "collect switch cases", .run = switch_cases.collectAllSwitchCases },
+    .{ .name = "remove redundant casts", .run = removeRedundantCasts },
 };
 
 pub fn runAnalysis(program: *lib.ast.Program, state: *lib.State) Error!void {
@@ -417,4 +418,38 @@ pub fn checkForInvalidLValues(program: *lib.ast.Program, compiler_state: *lib.St
         }
     };
     return processProgramExpr(Checker, program, .{ .diagnostics = &compiler_state.diagnostics }, Checker.run);
+}
+
+// i may be wrong but i think we are always fine to remove a nested cast.
+pub fn removeRedundantCasts(program: *lib.ast.Program, _: *lib.State) Error!void {
+    const Checker = struct {
+        fn removeNested(expr: *lib.ast.Expr, _: void) Error!void {
+            switch (expr.tag) {
+                .cast => |*outer_cast| {
+                    switch (outer_cast.expr.tag) {
+                        .cast => |inner_cast| {
+                            const inner_expr = inner_cast.expr;
+                            outer_cast.expr = inner_expr;
+                        },
+                        else => {},
+                    }
+                },
+                else => {},
+            }
+        }
+
+        fn removeRedundant(expr: *lib.ast.Expr, _: void) Error!void {
+            switch (expr.tag) {
+                .cast => |cast| {
+                    if (cast.target_type.eql(cast.expr.ty)) {
+                        expr.* = cast.expr.*;
+                    }
+                },
+                else => {},
+            }
+        }
+    };
+
+    try processProgramExpr(void, program, {}, Checker.removeNested);
+    try processProgramExpr(void, program, {}, Checker.removeRedundant);
 }
