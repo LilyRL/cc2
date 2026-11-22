@@ -49,7 +49,7 @@ pub fn lastSpan(self: *Self) lib.Span {
 
 pub fn peekOrError(self: *Self) Error!Token {
     return self.peek() orelse {
-        try self.addDiagnostic("unexpected end of file", self.eofSpan());
+        try self.addDiagnostic("unexpected end of input", self.eofSpan());
         return Error.Invalid;
     };
 }
@@ -71,7 +71,7 @@ pub fn doublePeek(self: *Self) ?Token {
 
 pub fn doublePeekOrError(self: *Self) Error!Token {
     return self.doublePeek() orelse {
-        try self.addDiagnostic("unexpected end of file", self.eofSpan());
+        try self.addDiagnostic("unexpected end of input", self.eofSpan());
         return Error.Invalid;
     };
 }
@@ -96,7 +96,7 @@ pub fn consume(self: *Self, expected: Token.Tag) Error!void {
             return Error.Invalid;
         }
     } else {
-        try self.addDiagnostic("enexpected end of file", self.lastSpan());
+        try self.addDiagnostic("enexpected end of input", self.lastSpan());
         return Error.Invalid;
     }
 }
@@ -133,7 +133,7 @@ fn consumeLiteral(self: *Self) Error!lib.Constant {
 
 pub fn nextOrError(self: *Self) Error!Token {
     return self.next() orelse {
-        try self.addDiagnostic("unexpected end of file", self.eofSpan());
+        try self.addDiagnostic("unexpected end of input", self.eofSpan());
         return Error.Invalid;
     };
 }
