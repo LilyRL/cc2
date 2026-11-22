@@ -1,6 +1,8 @@
 const lib = @import("root.zig");
 const std = @import("std");
 
+pub const eval = @import("tacky_eval.zig");
+
 pub const Program = struct {
     declarations: std.ArrayList(TopLevel),
 
@@ -101,23 +103,27 @@ pub const Value = union(enum) {
     variable: lib.Identifier,
 };
 
-pub const Instruction = union(enum) {
+pub const Instruction = struct {
     pub const SrcDst = struct { src: Value, dst: Value };
+    const Tag = union(enum) {
+        ret: Value,
+        unary: struct { op: lib.ast.UnaryOperator, src: Value, dst: Value },
+        binary: struct { op: BinOp, lhs: Value, rhs: Value, dst: Value },
+        copy: SrcDst,
+        jmp: lib.Identifier,
+        jz: struct { cond: Value, target: lib.Identifier },
+        jnz: struct { cond: Value, target: lib.Identifier },
+        label: lib.Identifier,
+        comment: []const u8,
+        call: struct { name: lib.Identifier, args: []Value, dst: Value },
+        sign_extend: SrcDst,
+        truncate: SrcDst,
+        zero_extend: SrcDst,
+        convert: SrcDst,
+    };
 
-    ret: Value,
-    unary: struct { op: lib.ast.UnaryOperator, src: Value, dst: Value },
-    binary: struct { op: BinOp, lhs: Value, rhs: Value, dst: Value },
-    copy: SrcDst,
-    jmp: lib.Identifier,
-    jz: struct { cond: Value, target: lib.Identifier },
-    jnz: struct { cond: Value, target: lib.Identifier },
-    label: lib.Identifier,
-    comment: []const u8,
-    call: struct { name: lib.Identifier, args: []Value, dst: Value },
-    sign_extend: SrcDst,
-    truncate: SrcDst,
-    zero_extend: SrcDst,
-    convert: SrcDst,
+    tag: Tag,
+    span: lib.Span,
 };
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -127,9 +133,31 @@ pub const Instruction = union(enum) {
 const Instructions = struct {
     list: std.ArrayList(Instruction),
     state: *lib.State,
+    span_stack: std.ArrayList(lib.Span),
 
     fn new(state: *lib.State) Instructions {
-        return .{ .state = state, .list = std.ArrayList(Instruction).empty };
+        return .{
+            .state = state,
+            .list = std.ArrayList(Instruction).empty,
+            .span_stack = std.ArrayList(lib.Span).empty,
+        };
+    }
+
+    /// doesnt free instruction list
+    fn deinit(self: *Instructions) void {
+        self.span_stack.deinit(self.state.gpa);
+    }
+
+    fn currentSpan(self: *const Instructions) lib.Span {
+        return self.span_stack.last() orelse @panic("called Instructions.currentSpan on empty stack");
+    }
+
+    fn pushSpan(self: *Instructions, span: lib.Span) lib.AllocError!void {
+        try self.span_stack.append(self.state.gpa, span);
+    }
+
+    fn popSpan(self: *Instructions) void {
+        _ = self.span_stack.pop();
     }
 
     fn createTemporary(self: *Instructions, base: []const u8, ty: lib.Type) lib.AllocError!Value {
@@ -144,60 +172,67 @@ const Instructions = struct {
         return .{ .variable = tmp_name };
     }
 
+    fn addTag(self: *Instructions, tag: Instruction.Tag) lib.AllocError!void {
+        try self.list.append(self.state.gpa, .{
+            .span = self.currentSpan(),
+            .tag = tag,
+        });
+    }
+
     fn ret(self: *Instructions, v: Value) lib.AllocError!void {
-        try self.list.append(self.state.gpa, .{ .ret = v });
+        try self.addTag(.{ .ret = v });
     }
 
     fn unary(self: *Instructions, op: lib.ast.UnaryOperator, src: Value, dst: Value) lib.AllocError!void {
-        try self.list.append(self.state.gpa, .{ .unary = .{ .op = op, .src = src, .dst = dst } });
+        try self.addTag(.{ .unary = .{ .op = op, .src = src, .dst = dst } });
     }
 
     fn binary(self: *Instructions, op: BinOp, lhs: Value, rhs: Value, dst: Value) lib.AllocError!void {
-        try self.list.append(self.state.gpa, .{ .binary = .{ .op = op, .lhs = lhs, .rhs = rhs, .dst = dst } });
+        try self.addTag(.{ .binary = .{ .op = op, .lhs = lhs, .rhs = rhs, .dst = dst } });
     }
 
     fn copy(self: *Instructions, src: Value, dst: Value) lib.AllocError!void {
-        try self.list.append(self.state.gpa, .{ .copy = .{ .src = src, .dst = dst } });
+        try self.addTag(.{ .copy = .{ .src = src, .dst = dst } });
     }
 
     fn jmp(self: *Instructions, target: lib.Identifier) lib.AllocError!void {
-        try self.list.append(self.state.gpa, .{ .jmp = target });
+        try self.addTag(.{ .jmp = target });
     }
 
     fn jz(self: *Instructions, cond: Value, target: lib.Identifier) lib.AllocError!void {
-        try self.list.append(self.state.gpa, .{ .jz = .{ .cond = cond, .target = target } });
+        try self.addTag(.{ .jz = .{ .cond = cond, .target = target } });
     }
 
     fn jnz(self: *Instructions, cond: Value, target: lib.Identifier) lib.AllocError!void {
-        try self.list.append(self.state.gpa, .{ .jnz = .{ .cond = cond, .target = target } });
+        try self.addTag(.{ .jnz = .{ .cond = cond, .target = target } });
     }
 
     fn label(self: *Instructions, name: lib.Identifier) lib.AllocError!void {
-        try self.list.append(self.state.gpa, .{ .label = name });
+        try self.addTag(.{ .label = name });
     }
 
     fn comment(self: *Instructions, text: []const u8) lib.AllocError!void {
-        try self.list.append(self.state.gpa, .{ .comment = text });
+        try self.addTag(.{ .comment = text });
     }
 
     fn call(self: *Instructions, name: lib.Identifier, args: []Value, dst: Value) lib.AllocError!void {
-        try self.list.append(self.state.gpa, .{ .call = .{ .name = name, .args = args, .dst = dst } });
+        try self.addTag(.{ .call = .{ .name = name, .args = args, .dst = dst } });
     }
 
     fn signExtend(self: *Instructions, src: Value, dst: Value) lib.AllocError!void {
-        try self.list.append(self.state.gpa, .{ .sign_extend = .{ .src = src, .dst = dst } });
+        try self.addTag(.{ .sign_extend = .{ .src = src, .dst = dst } });
     }
 
     fn truncate(self: *Instructions, src: Value, dst: Value) lib.AllocError!void {
-        try self.list.append(self.state.gpa, .{ .truncate = .{ .src = src, .dst = dst } });
+        try self.addTag(.{ .truncate = .{ .src = src, .dst = dst } });
     }
 
     fn zeroExtend(self: *Instructions, src: Value, dst: Value) lib.AllocError!void {
-        try self.list.append(self.state.gpa, .{ .zero_extend = .{ .src = src, .dst = dst } });
+        try self.addTag(.{ .zero_extend = .{ .src = src, .dst = dst } });
     }
 
     fn convert(self: *Instructions, src: Value, dst: Value) lib.AllocError!void {
-        try self.list.append(self.state.gpa, .{ .convert = .{ .src = src, .dst = dst } });
+        try self.addTag(.{ .convert = .{ .src = src, .dst = dst } });
     }
 };
 
@@ -262,6 +297,7 @@ pub fn lowerProgram(program: *const lib.ast.Program, state: *lib.State) Error!Pr
 fn lowerFunction(function: lib.ast.FunctionDeclaration, state: *lib.State) Error!?Function {
     const body = function.body orelse return null;
     var instructions = Instructions.new(state);
+    defer instructions.deinit();
 
     const is_global = if (state.symbols.get(function.name)) |symbol|
         symbol.attributes.isGlobal()
@@ -294,6 +330,9 @@ const true_value: Value = .{ .constant = .{ .int = 1 } };
 const false_value: Value = .{ .constant = .{ .int = 0 } };
 
 fn lowerExpr(expr: *lib.ast.Expr, instructions: *Instructions, state: *lib.State) Error!Value {
+    try instructions.pushSpan(expr.span);
+    defer instructions.popSpan();
+
     switch (expr.tag) {
         .assignment => |a| {
             std.debug.assert(a.target.tag == .variable);
@@ -462,6 +501,9 @@ fn lowerExpr(expr: *lib.ast.Expr, instructions: *Instructions, state: *lib.State
 }
 
 fn lowerStmt(stmt: *lib.ast.Stmt, instructions: *Instructions, state: *lib.State) Error!void {
+    try instructions.pushSpan(stmt.span);
+    defer instructions.popSpan();
+
     switch (stmt.tag) {
         .@"return" => |e| {
             const dst = try lowerExpr(e, instructions, state);

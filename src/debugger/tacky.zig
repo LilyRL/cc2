@@ -152,7 +152,7 @@ fn renderFunction(function: tacky.Function, state: *app.State) void {
 }
 
 fn renderInstruction(instruction: tacky.Instruction, state: *app.State) void {
-    switch (instruction) {
+    switch (instruction.tag) {
         .binary => |b| {
             renderValue(b.dst, state, 1);
             opLabel("=");
