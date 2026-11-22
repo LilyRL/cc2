@@ -18,6 +18,7 @@ pub const Stage = struct {
 };
 
 pub const stages = [_]Stage{
+    .{ .name = "check for invalid lvalues", .run = checkForInvalidLValues },
     .{ .name = "resolve identifiers", .run = declarations.resolveAllIdentifiers },
     .{ .name = "check for nested functions", .run = checkForNestedFunctions },
     .{ .name = "label loops", .run = labelAllLoops },
@@ -34,6 +35,117 @@ pub fn runAnalysis(program: *lib.ast.Program, state: *lib.State) Error!void {
 
     if (!state.diagnostics.isEmpty()) {
         return Error.Invalid;
+    }
+}
+
+pub fn processProgramStmt(T: type, program: *lib.ast.Program, state: T, f: *const fn (*lib.ast.Stmt, T) Error!T) Error!void {
+    var functions = program.functionIter();
+    while (functions.next()) |func| {
+        if (func.body) |body| {
+            for (body) |item| {
+                switch (item) {
+                    .stmt => |s| try recursivelyProcessStmt(T, s, state, f),
+                    .decl => {},
+                }
+            }
+        }
+    }
+}
+
+pub fn processProgramExpr(T: type, program: *lib.ast.Program, state: T, f: *const fn (*lib.ast.Expr, T) Error!T) Error!void {
+    var functions = program.functionIter();
+    while (functions.next()) |func| {
+        if (func.body) |body| {
+            for (body) |item| {
+                switch (item) {
+                    .stmt => |s| try processStatementExpressions(T, s, state, f),
+                    .decl => |decl| switch (decl) {
+                        .variable => |v| {
+                            if (v.init) |init| try processExpr(T, init, state, f);
+                        },
+                        .function => {},
+                    },
+                }
+            }
+        }
+    }
+}
+
+pub fn processStatementExpressions(T: type, stmt: *lib.ast.Stmt, state: T, f: *const fn (*lib.ast.Expr, T) Error!T) Error!void {
+    switch (stmt.tag) {
+        .@"return", .expr => |expr| try processExpr(T, expr, state, f),
+        .null, .goto, .@"break", .@"continue" => {},
+        .label => |s| try processStatementExpressions(T, s.stmt, state, f),
+        .@"for" => |s| {
+            switch (s.init) {
+                .decl => |decl| {
+                    if (decl.init) |init| try processExpr(T, init, state, f);
+                },
+                .expr => |expr| try processExpr(T, expr, state, f),
+                .none => {},
+            }
+
+            if (s.cond) |cond| try processExpr(T, cond, state, f);
+            if (s.post) |post| try processExpr(T, post, state, f);
+
+            try processStatementExpressions(T, s.body, state, f);
+        },
+        .@"switch" => |s| {
+            try processExpr(T, s.value, state, f);
+            try processStatementExpressions(T, s.body, state, f);
+        },
+        .case => |s| try processStatementExpressions(T, s.stmt, state, f),
+        .default_case => |s| try processStatementExpressions(T, s.stmt, state, f),
+        .@"if" => |s| {
+            try processExpr(T, s.cond, state, f);
+            try processStatementExpressions(T, s.if_true, state, f);
+            if (s.if_false) |if_false| {
+                try processStatementExpressions(T, if_false, state, f);
+            }
+        },
+        .compound => |block| {
+            for (block) |item| {
+                switch (item) {
+                    .stmt => |s| try processStatementExpressions(T, s, state, f),
+                    .decl => |decl| switch (decl) {
+                        .variable => |v| {
+                            if (v.init) |init| try processExpr(T, init, state, f);
+                        },
+                        .function => {},
+                    },
+                }
+            }
+        },
+        .@"while", .do_while => |w| {
+            try processExpr(T, w.cond, state, f);
+            try processStatementExpressions(T, w.body, state, f);
+        },
+    }
+}
+
+fn processExpr(T: type, expr: *lib.ast.Expr, state: T, f: *const fn (*lib.ast.Expr, T) Error!T) Error!void {
+    const new_state = try f(expr, state);
+    switch (expr.tag) {
+        .variable, .literal => {},
+        .cast => |c| try processExpr(T, c.expr, new_state, f),
+        .unary => |u| try processExpr(T, u.expr, new_state, f),
+        .binary => |b| {
+            try processExpr(T, b.lhs, new_state, f);
+            try processExpr(T, b.rhs, new_state, f);
+        },
+        .assignment => |a| {
+            try processExpr(T, a.target, new_state, f);
+            try processExpr(T, a.value, new_state, f);
+        },
+        .prefix, .postfix => |p| try processExpr(T, p.target, new_state, f),
+        .conditional => |c| {
+            try processExpr(T, c.cond, new_state, f);
+            try processExpr(T, c.if_true, new_state, f);
+            try processExpr(T, c.if_false, new_state, f);
+        },
+        .call => |c| {
+            for (c.args) |arg| try processExpr(T, arg, new_state, f);
+        },
     }
 }
 
@@ -281,4 +393,28 @@ pub fn checkIfAllGotosPointSomewhereValid(program: *lib.ast.Program, compiler_st
             }
         }
     }
+}
+
+pub fn checkForInvalidLValues(program: *lib.ast.Program, compiler_state: *lib.State) Error!void {
+    const Checker = struct {
+        diagnostics: *lib.Diagnostics,
+
+        const Self = @This();
+        fn run(expr: *lib.ast.Expr, state: Self) Error!Self {
+            switch (expr.tag) {
+                .assignment => |a| {
+                    switch (a.target.tag) {
+                        .variable => {
+                            // tick!
+                        },
+                        else => try state.diagnostics.addMessage(.analysis, "invalid lvalue", expr.span),
+                    }
+
+                    return state;
+                },
+                else => return state,
+            }
+        }
+    };
+    return processProgramExpr(Checker, program, .{ .diagnostics = &compiler_state.diagnostics }, Checker.run);
 }
