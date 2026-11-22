@@ -386,7 +386,7 @@ const Parser = struct {
                 const expr = if (self.isTypeNext()) blk: {
                     const ty = try self.consumeType();
                     try self.consume(.close_paren);
-                    const inner_expr = try self.parseExpr(0);
+                    const inner_expr = try self.parseAtom();
                     const close = self.prev().span;
                     break :blk try self.newExpr(.{ .cast = .{ .target_type = ty, .expr = inner_expr } }, open.join(close));
                 } else blk: {
