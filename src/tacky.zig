@@ -105,10 +105,12 @@ pub const Value = union(enum) {
 
 pub const Instruction = struct {
     pub const SrcDst = struct { src: Value, dst: Value };
-    const Tag = union(enum) {
+    pub const Unary = struct { op: lib.ast.UnaryOperator, src: Value, dst: Value };
+    pub const Binary = struct { op: BinOp, lhs: Value, rhs: Value, dst: Value };
+    pub const Tag = union(enum) {
         ret: Value,
-        unary: struct { op: lib.ast.UnaryOperator, src: Value, dst: Value },
-        binary: struct { op: BinOp, lhs: Value, rhs: Value, dst: Value },
+        unary: Unary,
+        binary: Binary,
         copy: SrcDst,
         jmp: lib.Identifier,
         jz: struct { cond: Value, target: lib.Identifier },
@@ -493,7 +495,7 @@ fn lowerExpr(expr: *lib.ast.Expr, instructions: *Instructions, state: *lib.State
                 }
             }
 
-            return result;
+            return dst;
         },
     }
 
