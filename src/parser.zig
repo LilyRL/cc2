@@ -639,6 +639,12 @@ const Parser = struct {
 
             if (isSpecifier(peeked.tag)) {
                 const decl = try self.parseVariableDeclaration();
+
+                if (decl.storage_class != .none) {
+                    try self.addDiagnostic("variable declared in for loop header cannot have storage class", decl.span);
+                    return Error.Invalid;
+                }
+
                 return .{ .decl = decl };
             } else {
                 const expr = try self.parseExpr(0);
