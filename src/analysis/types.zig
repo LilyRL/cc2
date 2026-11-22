@@ -105,14 +105,14 @@ fn checkLocalVariableDeclaration(decl: *ast.VariableDeclaration, state: State) E
                     .span = decl.span,
                     .labels = &.{.{ .span = old_decl.declared_at, .message = "previous declaration here" }},
                 });
-            } else {
-                try state.symbols.put(decl.name, .{
-                    .attributes = .{ .static = .{ .init = .none, .global = true } },
-                    .ty = decl.ty,
-                    .declared_at = decl.span,
-                });
             }
         }
+
+        try state.symbols.put(decl.name, .{
+            .attributes = .{ .static = .{ .init = .none, .global = true } },
+            .ty = decl.ty,
+            .declared_at = decl.span,
+        });
     } else if (decl.storage_class == .static) {
         const initial_value = try resolveInit(decl, state, .local);
         try state.symbols.put(decl.name, .{
