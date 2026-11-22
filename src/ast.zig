@@ -80,27 +80,10 @@ pub const BinaryOperator = enum {
     gt,
     ge,
     assign,
-    add_assign,
-    sub_assign,
-    mul_assign,
-    div_assign,
-    rem_assign,
-    bit_and_assign,
-    bit_xor_assign,
-    bit_or_assign,
-    shl_assign,
-    shr_assign,
 
     pub fn isBitwise(self: BinaryOperator) bool {
         return switch (self) {
             .shl, .shr, .bit_and, .bit_or, .bit_xor => true,
-            else => false,
-        };
-    }
-
-    pub fn isCompoundAssign(self: BinaryOperator) bool {
-        return switch (self) {
-            .add_assign, .sub_assign, .mul_assign, .div_assign, .rem_assign, .bit_and_assign, .bit_xor_assign, .bit_or_assign, .shl_assign, .shr_assign => true,
             else => false,
         };
     }
@@ -121,7 +104,7 @@ pub const BinaryOperator = enum {
 
     pub fn isShift(self: BinaryOperator) bool {
         return switch (self) {
-            .shl, .shr, .shl_assign, .shr_assign => true,
+            .shl, .shr => true,
             else => false,
         };
     }
@@ -147,16 +130,6 @@ pub const BinaryOperator = enum {
             .gt => "gt",
             .ge => "ge",
             .assign => "assign",
-            .add_assign => "add_assign",
-            .sub_assign => "sub_assign",
-            .mul_assign => "mul_assign",
-            .div_assign => "div_assign",
-            .rem_assign => "rem_assign",
-            .bit_and_assign => "bit_and_assign",
-            .bit_xor_assign => "bit_xor_assign",
-            .bit_or_assign => "bit_or_assign",
-            .shl_assign => "shl_assign",
-            .shr_assign => "shr_assign",
         };
     }
 };
@@ -419,16 +392,6 @@ pub const Formatter = struct {
             .gt => ">",
             .ge => ">=",
             .assign => "=",
-            .add_assign => "+=",
-            .sub_assign => "-=",
-            .mul_assign => "*=",
-            .div_assign => "/=",
-            .rem_assign => "%=",
-            .bit_and_assign => "&=",
-            .bit_xor_assign => "^=",
-            .bit_or_assign => "|=",
-            .shl_assign => "<<=",
-            .shr_assign => ">>=",
         });
     }
 

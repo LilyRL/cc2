@@ -354,7 +354,7 @@ const Parser = struct {
                 } else {
                     const rhs = try self.parseExpr(binopPrecedence(op) + 1);
                     const span = lhs.span.join(rhs.span);
-                    lhs = try self.newExpr(.{ .binary = .{ .op = op, .lhs = lhs, .rhs = rhs } }, span);
+                    lhs = try self.newExpr(.{ .binary = .{ .op = op.lower(), .lhs = lhs, .rhs = rhs } }, span);
                 }
             } else {
                 break;
@@ -692,7 +692,7 @@ const Parser = struct {
         return stmt;
     }
 
-    fn compoundAssign(self: *Self, op: ast.BinaryOperator, target: *Expr, value: *Expr) Error!*Expr {
+    fn compoundAssign(self: *Self, op: BinaryOperator, target: *Expr, value: *Expr) Error!*Expr {
         const lowered_op: ast.BinaryOperator = switch (op) {
             .add_assign => .add,
             .sub_assign => .sub,
@@ -958,8 +958,72 @@ fn tokenToSpecifier(token: Token.Tag) ?Specifier {
     };
 }
 
+const BinaryOperator = enum {
+    add,
+    sub,
+    mul,
+    div,
+    mod,
+    shl,
+    shr,
+    bit_and,
+    bit_xor,
+    bit_or,
+    @"and",
+    @"or",
+    eq,
+    ne,
+    lt,
+    le,
+    gt,
+    ge,
+    assign,
+    add_assign,
+    sub_assign,
+    mul_assign,
+    div_assign,
+    rem_assign,
+    bit_and_assign,
+    bit_xor_assign,
+    bit_or_assign,
+    shl_assign,
+    shr_assign,
+
+    fn lower(self: BinaryOperator) ast.BinaryOperator {
+        return switch (self) {
+            .add => .add,
+            .sub => .sub,
+            .mul => .mul,
+            .div => .div,
+            .mod => .mod,
+            .shl => .shl,
+            .shr => .shr,
+            .bit_and => .bit_and,
+            .bit_xor => .bit_xor,
+            .bit_or => .bit_or,
+            .@"and" => .@"and",
+            .@"or" => .@"or",
+            .eq => .eq,
+            .ne => .ne,
+            .lt => .lt,
+            .le => .le,
+            .gt => .gt,
+            .ge => .ge,
+            .assign => .assign,
+            else => @panic("attempted to lower compound assign"),
+        };
+    }
+
+    fn isCompoundAssign(self: BinaryOperator) bool {
+        return switch (self) {
+            .add_assign, .sub_assign, .mul_assign, .div_assign, .rem_assign, .bit_and_assign, .bit_xor_assign, .bit_or_assign, .shl_assign, .shr_assign => true,
+            else => false,
+        };
+    }
+};
+
 const CONDITIONAL_PRECEDENCE: usize = 1;
-fn binopPrecedence(op: ast.BinaryOperator) usize {
+fn binopPrecedence(op: BinaryOperator) usize {
     return switch (op) {
         .assign, .add_assign, .sub_assign, .mul_assign, .div_assign, .rem_assign, .bit_and_assign, .bit_or_assign, .bit_xor_assign, .shl_assign, .shr_assign => 0,
         .@"or" => 2,
@@ -975,7 +1039,7 @@ fn binopPrecedence(op: ast.BinaryOperator) usize {
     };
 }
 
-fn tokenToBinaryOperator(token: Token) ?ast.BinaryOperator {
+fn tokenToBinaryOperator(token: Token) ?BinaryOperator {
     return switch (token.tag) {
         .equal => .assign,
         .add_equal => .add_assign,
