@@ -27,7 +27,7 @@ fn run(init: std.process.Init, stdout: *std.Io.Writer, stderr: *std.Io.Writer) !
 
     const args = try attempt("parse arguments", null, stderr, lib.CompilerArgs.parse(init.minimal.args, gpa, stdout, stderr));
 
-    var state = lib.State.init(gpa, arena.allocator(), io);
+    var state = lib.State.init(gpa, arena.allocator(), io, args);
     defer state.deinit();
 
     const formatter = lib.ast.Formatter{ .state = &state };

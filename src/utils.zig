@@ -61,3 +61,33 @@ pub fn binarySearch(items: []const usize, needle: usize) usize {
 
     return result;
 }
+
+pub fn StaticArrayList(T: type, comptime N: usize) type {
+    return struct {
+        len: usize = 0,
+        items: [N]T = undefined,
+
+        const Self = @This();
+
+        pub const empty = Self{};
+        pub const capacity: usize = N;
+
+        pub fn appendUnchecked(self: *Self, item: T) void {
+            self.items[self.len] = item;
+            self.len += 1;
+        }
+
+        pub fn append(self: *Self, item: T) error{Full}!void {
+            if (self.len == N) {
+                return error.Full;
+            } else {
+                self.items[self.len] = item;
+                self.len += 1;
+            }
+        }
+    };
+}
+
+pub fn ident(value: anytype) @TypeOf(value) {
+    return value;
+}

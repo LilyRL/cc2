@@ -42,6 +42,13 @@ pub const Type = union(enum) {
         };
     }
 
+    pub fn isUnsignedInteger(self: Type) bool {
+        return switch (self) {
+            .uint, .ulong => true,
+            else => false,
+        };
+    }
+
     pub fn sizeBytes(self: Type) usize {
         return switch (self) {
             .int => 4,
@@ -52,6 +59,14 @@ pub const Type = union(enum) {
             .double => 8,
             .function => @panic("attempted to get size of function type"),
         };
+    }
+
+    pub fn alignment(self: Type) usize {
+        switch (self) {
+            .int, .uint, .float => 4,
+            .long, .ulong, .double => 8,
+            .function => @panic("attempted to get alignment of function type"),
+        }
     }
 
     pub fn eql(self: Type, other: Type) bool {
@@ -73,7 +88,7 @@ pub const Type = union(enum) {
         return !self.eql(other);
     }
 
-    pub fn common(a: lib.Type, b: lib.Type) lib.Type {
+    pub fn common(a: Type, b: Type) Type {
         if (a.eql(b)) {
             return a;
         } else if (a == .double or b == .double) {
@@ -84,6 +99,16 @@ pub const Type = union(enum) {
             return if (a.isSignedInteger()) b else a;
         } else {
             return if (a.sizeBytes() > b.sizeBytes()) a else b;
+        }
+    }
+
+    pub fn toAsmType(self: Type) lib.assembly.Type {
+        switch (self) {
+            .int, .uint => .longword,
+            .long, .ulong => .quadword,
+            .float => .single,
+            .double => .double,
+            .function => @panic("attempted to convert function type to assembly.Type"),
         }
     }
 };

@@ -101,6 +101,13 @@ pub const BinOp = enum {
 pub const Value = union(enum) {
     constant: lib.Constant,
     variable: lib.Identifier,
+
+    pub fn ty(self: Value, symbols: *const lib.Symbols) lib.Type {
+        switch (self) {
+            .constant => |c| c.ty(),
+            .variable => |i| symbols.get(i).?.ty,
+        }
+    }
 };
 
 pub const Instruction = struct {
@@ -641,6 +648,9 @@ fn lowerStmt(stmt: *lib.ast.Stmt, instructions: *Instructions, state: *lib.State
 fn lowerVariable(variable: lib.ast.VariableDeclaration, instructions: *Instructions, state: *lib.State) Error!void {
     if (variable.init) |init| {
         if (variable.storage_class == .none) {
+            try instructions.pushSpan(variable.span);
+            defer instructions.popSpan();
+
             const out = try lowerExpr(init, instructions, state);
             try instructions.copy(out, .{ .variable = variable.name });
         }

@@ -876,6 +876,6 @@ const Preprocessor = struct {
             }
         }
 
-        return try Macro.fromBody(self.gpa, name, &parser, params.items, is_function_like);
+        return Macro.fromBody(self.gpa, name, &parser, params.items, is_function_like);
     }
 };

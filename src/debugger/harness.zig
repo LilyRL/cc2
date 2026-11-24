@@ -21,7 +21,7 @@ pub fn compile(init: std.process.Init, app_state: *AppState) !void {
     defer stderr.flush() catch {};
 
     const args = try lib.CompilerArgs.parse(init.minimal.args, gpa, stdout, stderr);
-    var state = lib.State.init(gpa, arena.allocator(), init.io);
+    var state = lib.State.init(gpa, arena.allocator(), init.io, args);
     errdefer app_state.compiler_state = state;
 
     const file_id = try state.openFile(args.input_path);

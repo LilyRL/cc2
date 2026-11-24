@@ -5,51 +5,30 @@ pub const Error = error{ InvalidArgs, OutOfMemory, HelpRequested } || lib.Writer
 
 const Self = @This();
 
-input_path: []const u8,
-output_path: []const u8,
-assembly_path: []const u8,
-ir_path: []const u8,
-ir_extra_path: []const u8,
-ast_path: []const u8,
-tokens_path: []const u8,
+input_path: []const u8 = "",
+output_path: []const u8 = "",
+assembly_path: []const u8 = "output/asm.s",
+ir_path: []const u8 = "output/tacky",
+ir_extra_path: []const u8 = "output/tacky_extra",
+ast_path: []const u8 = "output/ast",
+tokens_path: []const u8 = "output/tokens",
 
-lex_only: bool,
-parse_only: bool,
-validate_only: bool,
-tacky_only: bool,
-codegen_only: bool,
-dont_assemble: bool,
+lex_only: bool = false,
+parse_only: bool = false,
+validate_only: bool = false,
+tacky_only: bool = false,
+codegen_only: bool = false,
+dont_assemble: bool = false,
 
-no_bounds_checks: bool,
-wrap_overflow: bool,
-no_float_checks: bool,
+no_bounds_checks: bool = false,
+wrap_overflow: bool = false,
+no_float_checks: bool = false,
+fast_float_conversions: bool = false,
 
-generate_object: bool,
-
-pub fn default() Self {
-    return .{
-        .input_path = "",
-        .output_path = "",
-        .assembly_path = "output/asm.s",
-        .ir_path = "output/tacky",
-        .ir_extra_path = "output/tacky_extra",
-        .ast_path = "output/ast",
-        .tokens_path = "output/tokens",
-
-        .lex_only = false,
-        .parse_only = false,
-        .validate_only = false,
-        .tacky_only = false,
-        .codegen_only = false,
-        .dont_assemble = false,
-
-        .no_bounds_checks = false,
-        .wrap_overflow = false,
-        .no_float_checks = false,
-
-        .generate_object = true,
-    };
-}
+generate_object: bool = false,
+binary_format: lib.Target.BinaryFormat = .elf,
+word_size: usize = 64,
+use_avx: bool = false,
 
 const NamedArg = enum {
     help,
@@ -64,6 +43,12 @@ const NamedArg = enum {
     no_bounds_checks,
     wrap_overflow,
     no_float_checks,
+    fast_float_conversions,
+    binary_format_elf,
+    binary_format_mach,
+    word_size_32,
+    word_size_64,
+    use_avx,
 };
 
 const table = [_]struct { []const u8, NamedArg }{
@@ -81,6 +66,12 @@ const table = [_]struct { []const u8, NamedArg }{
     .{ "--no-bounds-checks", .no_bounds_checks },
     .{ "--wrap-overflow", .wrap_overflow },
     .{ "--no-float-checks", .no_float_checks },
+    .{ "--fast-float-conversions", .fast_float_conversions },
+    .{ "--binary-format=elf", .binary_format_elf },
+    .{ "--binary-format=mach", .binary_format_mach },
+    .{ "--word-size=32", .word_size_32 },
+    .{ "--word-size=64", .word_size_64 },
+    .{ "--use-avx", .use_avx },
 };
 
 fn printHelp(writer: anytype) lib.WriterError!void {
@@ -98,10 +89,16 @@ fn printHelp(writer: anytype) lib.WriterError!void {
     try writer.writeAll("  --no-bounds-checks             Disable bounds checks\n");
     try writer.writeAll("  --wrap-overflow                Enable wrap-around on integer overflow\n");
     try writer.writeAll("  --no-float-checks              Disable floating-point checks\n");
+    try writer.writeAll("  --fast-float-conversions       Use faster, less accurate floating-point conversions\n");
+    try writer.writeAll("  --binary-format=elf            Emit an ELF binary\n");
+    try writer.writeAll("  --binary-format=mach           Emit a Mach-O binary\n");
+    try writer.writeAll("  --word-size=32                 Target a 32-bit platform\n");
+    try writer.writeAll("  --word-size=64                 Target a 64-bit platform\n");
+    try writer.writeAll("  --use-avx                      Use AVX instructions for floating-point operations\n");
 }
 
 pub fn parse(in: std.process.Args, gpa: std.mem.Allocator, stdout: *std.Io.Writer, stderr: *std.Io.Writer) Error!Self {
-    var args = Self.default();
+    var args = Self{};
     var has_input_path = false;
 
     var iter = try in.iterateAllocator(gpa);
@@ -139,6 +136,12 @@ pub fn parse(in: std.process.Args, gpa: std.mem.Allocator, stdout: *std.Io.Write
             .no_bounds_checks => args.no_bounds_checks = true,
             .wrap_overflow => args.wrap_overflow = true,
             .no_float_checks => args.no_float_checks = true,
+            .binary_format_elf => args.binary_format = .elf,
+            .binary_format_mach => args.binary_format = .mach,
+            .fast_float_conversions => args.fast_float_conversions = true,
+            .use_avx => args.use_avx = true,
+            .word_size_32 => args.word_size = 32,
+            .word_size_64 => args.word_size = 64,
             .help => {
                 try Self.printHelp(stdout);
                 return error.HelpRequested;

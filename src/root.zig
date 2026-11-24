@@ -14,6 +14,7 @@ pub const CodeSource = preprocessor.CodeSource;
 pub const Symbols = symbols.Symbols;
 pub const Symbol = symbols.Symbol;
 pub const Type = types.Type;
+pub const Target = @import("Target.zig");
 
 pub const ast = @import("ast.zig");
 pub const types = @import("types.zig");
@@ -25,6 +26,7 @@ pub const lexer = @import("lexer.zig");
 pub const preprocessor = @import("preprocessor/mod.zig");
 pub const symbols = @import("symbols.zig");
 pub const tacky = @import("tacky.zig");
+pub const assembly = @import("asm.zig");
 
 pub const AllocError = std.mem.Allocator.Error;
 pub const WriterError = std.Io.Writer.Error;
@@ -37,8 +39,9 @@ pub const State = struct {
     diagnostics: Diagnostics,
     symbols: Symbols,
     io: std.Io,
+    target: Target,
 
-    pub fn init(gpa: std.mem.Allocator, arena: std.mem.Allocator, io: std.Io) State {
+    pub fn init(gpa: std.mem.Allocator, arena: std.mem.Allocator, io: std.Io, args: CompilerArgs) State {
         return .{
             .identifiers = Identifier.Interner.init(arena, gpa),
             .arena = arena,
@@ -47,6 +50,12 @@ pub const State = struct {
             .diagnostics = Diagnostics.init(arena, gpa),
             .io = io,
             .symbols = Symbols.init(gpa),
+            .target = Target{
+                .accurate_float_conversions = !args.fast_float_conversions,
+                .binary_format = args.binary_format,
+                .use_avx = args.use_avx,
+                .word_size = args.word_size,
+            },
         };
     }
 
@@ -116,6 +125,10 @@ pub const Span = struct {
 
     pub fn new(start: u64, end: u64, source: CodeSource) Span {
         return .{ .start = start, .end = end, .source = source };
+    }
+
+    pub fn dummy() Span {
+        return .new(0, 0, .dummy());
     }
 
     pub fn join(self: Span, other: Span) Span {

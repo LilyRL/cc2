@@ -5,6 +5,7 @@ const zgui = @import("zgui");
 const harness = @import("harness.zig");
 const tokens = @import("tokens.zig");
 const tacky = @import("tacky.zig");
+const ast_view = @import("ast.zig");
 
 pub const hl_keyword: u32 = zguiColor(0x7788AAFF);
 pub const hl_operator: u32 = zguiColor(0x7A7A7AFF);
@@ -175,6 +176,8 @@ pub fn update() bool {
     renderFileTab();
     tokens.renderTokenTab();
     tokens.renderPreprocessedTab();
+    ast_view.renderParsedTab(&state);
+    ast_view.renderAnalysisTab(&state);
     tacky.renderTackyTab(&state);
 
     return false;
