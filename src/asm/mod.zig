@@ -3,6 +3,7 @@ const lib = @import("../root.zig");
 
 const helper = @import("helper.zig");
 const lowering = @import("lowering.zig");
+pub const fixups = @import("fixups/mod.zig");
 
 pub const Error = lib.AllocError;
 pub const lowerProgram = lowering.lowerProgram;

@@ -88,6 +88,10 @@ pub const State = struct {
         return assembly.lowerProgram(program, self);
     }
 
+    pub fn asmFixups(self: *State, program: *assembly.Program) assembly.Error!void {
+        try assembly.fixups.applyFixups(program, self);
+    }
+
     pub fn createFile(self: *State, text: []const u8, path: []const u8, name: []const u8) AllocError!FileId {
         const name_owned = try self.arena.dupe(u8, name);
         const path_owned = try self.arena.dupe(u8, path);

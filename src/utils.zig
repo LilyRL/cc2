@@ -91,3 +91,12 @@ pub fn StaticArrayList(T: type, comptime N: usize) type {
 pub fn ident(value: anytype) @TypeOf(value) {
     return value;
 }
+
+pub fn align_to(n: anytype, to: @TypeOf(n)) @TypeOf(n) {
+    const rem = n % to;
+    if (rem == 0) {
+        return n;
+    } else {
+        return n + (to - rem);
+    }
+}
