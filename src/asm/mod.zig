@@ -1,0 +1,214 @@
+const std = @import("std");
+const lib = @import("../root.zig");
+
+const helper = @import("helper.zig");
+const lowering = @import("lowering.zig");
+
+pub const Error = lib.AllocError;
+pub const lowerProgram = lowering.lowerProgram;
+
+pub const Program = struct {
+    constants: ConstantMap,
+    functions: std.ArrayList(Function),
+    variables: std.ArrayList(StaticVariable),
+
+    pub fn deinit(self: *Program, gpa: std.mem.Allocator) void {
+        for (self.functions.items) |*function| {
+            function.instructions.deinit(gpa);
+        }
+        self.functions.deinit(gpa);
+        self.variables.deinit(gpa);
+        self.constants.deinit();
+    }
+};
+
+pub const ConstantMap = std.HashMap(lib.Constant, StaticConstant, ConstantContext, 80);
+
+const ConstantContext = struct {
+    pub fn hash(_: ConstantContext, constant: lib.Constant) u64 {
+        return switch (constant) {
+            .int => |v| hashConstantValue(i32, .int, v),
+            .uint => |v| hashConstantValue(u32, .uint, v),
+            .long => |v| hashConstantValue(i64, .long, v),
+            .ulong => |v| hashConstantValue(u64, .ulong, v),
+            .float => |v| hashConstantValue(u32, .float, @bitCast(if (v == 0) @as(f32, 0) else v)),
+            .double => |v| hashConstantValue(u64, .double, @bitCast(if (v == 0) @as(f64, 0) else v)),
+        };
+    }
+
+    pub fn eql(_: ConstantContext, a: lib.Constant, b: lib.Constant) bool {
+        return std.meta.eql(a, b);
+    }
+
+    fn hashConstantValue(comptime T: type, tag: lib.Constant.Type, value: T) u64 {
+        var hasher = std.hash.Wyhash.init(@backingInt(tag));
+        hasher.update(std.mem.asBytes(&value));
+        return hasher.final();
+    }
+};
+
+pub const Type = enum {
+    longword,
+    quadword,
+    single,
+    double,
+
+    pub fn sizeBytes(self: Type) usize {
+        return switch (self) {
+            .longword, .single => 4,
+            .quadword, .double => 8,
+        };
+    }
+
+    pub fn alignment(self: Type) usize {
+        return self.sizeBytes();
+    }
+
+    pub fn isFloat(self: Type) bool {
+        return self == .single or self == .double;
+    }
+};
+
+pub const TopLevel = union(enum) {
+    func: Function,
+    variable: StaticVariable,
+    constant: StaticConstant,
+};
+
+pub const Function = struct {
+    name: lib.Identifier,
+    instructions: std.ArrayList(Instruction),
+    global: bool,
+};
+
+pub const StaticVariable = struct {
+    name: lib.Identifier,
+    init: lib.symbols.StaticInit,
+    alignment: usize,
+    global: bool,
+};
+
+pub const StaticConstant = struct {
+    name: lib.Identifier,
+    init: lib.symbols.StaticInit,
+    alignment: usize,
+};
+
+pub const Operand = union(enum) {
+    imm: i64,
+    reg: Register,
+    pseudo: lib.Identifier,
+    stack: i32,
+    data: lib.Identifier,
+    constant: lib.Identifier,
+};
+
+pub const Register = enum {
+    ax,
+    cx,
+    dx,
+    di,
+    si,
+    r8,
+    r9,
+    r10,
+    r11,
+    r12,
+    r13,
+    r14,
+    r15,
+    xmm0,
+    xmm1,
+    xmm2,
+    xmm3,
+    xmm4,
+    xmm5,
+    xmm6,
+    xmm7,
+    xmm8,
+    xmm9,
+    xmm10,
+    xmm11,
+    xmm12,
+    xmm13,
+    xmm14,
+    xmm15,
+    stack_pointer,
+};
+
+pub const BinOp = enum {
+    add,
+    sub,
+    mul,
+    fdiv,
+    sar,
+    sal,
+    shr,
+    shl,
+    bit_and,
+    bit_xor,
+    bit_or,
+    eq,
+    ne,
+    gt,
+    ge,
+};
+
+pub const UnaryOp = enum { bit_not, negate, not };
+
+pub const CondCode = enum {
+    eq, // equal
+    ne, // not equal
+    gt, // signed   and a > b
+    ge, // signed   and a >= b
+    lt, // signed   and a < b
+    le, // signed   and a <= b
+    a, //  unsigned and a > b
+    ae, // unsigned and a >= b
+    b, //  unsigned and a < b
+    be, // unsigned and a <= b
+
+    fn format(self: CondCode) []const u8 {
+        return switch (self) {
+            .eq => "e",
+            .ne => "ne",
+            .lt => "l",
+            .gt => "g",
+            .le => "le",
+            .ge => "ge",
+            .a => "a",
+            .ae => "ae",
+            .b => "b",
+            .be => "be",
+        };
+    }
+};
+
+pub const Instruction = struct {
+    pub const Tag = union(enum) {
+        mov: struct { ty: Type, src: Operand, dst: Operand },
+        movsx: struct { src: Operand, dst: Operand },
+        movzx: struct { src: Operand, dst: Operand },
+        unary: struct { ty: Type, operator: UnaryOp, operand: Operand },
+        binary: struct { ty: Type, operator: BinOp, src: Operand, dst: Operand },
+        zero_out: struct { ty: Type, operand: Operand },
+        cmp: struct { ty: Type, lhs: Operand, rhs: Operand },
+        // signed integers
+        idiv: struct { ty: Type, operand: Operand },
+        // unsigned integers
+        div: struct { ty: Type, operand: Operand },
+        cdq: Type,
+        label: lib.Identifier,
+        jump: lib.Identifier,
+        jump_cc: struct { cc: CondCode, target: lib.Identifier },
+        set_cc: struct { cc: CondCode, operand: Operand },
+        push: Operand,
+        call: lib.Identifier,
+        comment: []const u8,
+        convert: struct { src: Operand, src_ty: Type, dst: Operand, dst_ty: Type },
+        ret,
+    };
+
+    tag: Tag,
+    span: lib.Span,
+};

@@ -26,7 +26,7 @@ pub const lexer = @import("lexer.zig");
 pub const preprocessor = @import("preprocessor/mod.zig");
 pub const symbols = @import("symbols.zig");
 pub const tacky = @import("tacky.zig");
-pub const assembly = @import("asm.zig");
+pub const assembly = @import("asm/mod.zig");
 
 pub const AllocError = std.mem.Allocator.Error;
 pub const WriterError = std.Io.Writer.Error;
