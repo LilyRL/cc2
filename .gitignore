@@ -14,3 +14,4 @@ imgui.ini
 libgui.a
 docs/
 vendor/*/docs
+book.pdf

@@ -59,6 +59,9 @@ fn run(init: std.process.Init, stdout: *std.Io.Writer, stderr: *std.Io.Writer) !
 
     var tacky = try attempt("lower to tacky", &state, stderr, state.lowerAst(&program));
     defer tacky.deinit(gpa);
+
+    var assembly = try attempt("lower to assembly", &state, stderr, state.lowerTacky(&tacky));
+    defer assembly.deinit(gpa);
 }
 
 fn attempt(

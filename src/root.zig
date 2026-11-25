@@ -84,6 +84,10 @@ pub const State = struct {
         return tacky.lowerProgram(program, self);
     }
 
+    pub fn lowerTacky(self: *State, program: *const tacky.Program) assembly.Error!assembly.Program {
+        return assembly.lowerProgram(program, self);
+    }
+
     pub fn createFile(self: *State, text: []const u8, path: []const u8, name: []const u8) AllocError!FileId {
         const name_owned = try self.arena.dupe(u8, name);
         const path_owned = try self.arena.dupe(u8, path);

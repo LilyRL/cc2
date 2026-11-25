@@ -62,11 +62,11 @@ pub const Type = union(enum) {
     }
 
     pub fn alignment(self: Type) usize {
-        switch (self) {
+        return switch (self) {
             .int, .uint, .float => 4,
             .long, .ulong, .double => 8,
             .function => @panic("attempted to get alignment of function type"),
-        }
+        };
     }
 
     pub fn eql(self: Type, other: Type) bool {
@@ -103,13 +103,13 @@ pub const Type = union(enum) {
     }
 
     pub fn toAsmType(self: Type) lib.assembly.Type {
-        switch (self) {
+        return switch (self) {
             .int, .uint => .longword,
             .long, .ulong => .quadword,
             .float => .single,
             .double => .double,
             .function => @panic("attempted to convert function type to assembly.Type"),
-        }
+        };
     }
 };
 pub const StorageClass = enum { static, @"extern", none };

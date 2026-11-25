@@ -103,10 +103,10 @@ pub const Value = union(enum) {
     variable: lib.Identifier,
 
     pub fn ty(self: Value, symbols: *const lib.Symbols) lib.Type {
-        switch (self) {
+        return switch (self) {
             .constant => |c| c.ty(),
             .variable => |i| symbols.get(i).?.ty,
-        }
+        };
     }
 };
 
