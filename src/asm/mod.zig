@@ -8,6 +8,13 @@ pub const fixups = @import("fixups/mod.zig");
 pub const Error = lib.AllocError;
 pub const lowerProgram = lowering.lowerProgram;
 
+/// Whether `n` can be encoded as a sign-extended 32-bit immediate.
+/// This deliberately uses the same half-open range as the Rust compiler,
+/// which treats `i32::MAX` itself as not fitting.
+pub fn canFitInI32(n: i64) bool {
+    return n >= std.math.minInt(i32) and n < std.math.maxInt(i32);
+}
+
 pub const Program = struct {
     constants: ConstantMap,
     functions: std.ArrayList(Function),
@@ -102,6 +109,13 @@ pub const Operand = union(enum) {
     stack: i32,
     data: lib.Identifier,
     constant: lib.Identifier,
+
+    pub fn isMemory(self: Operand) bool {
+        return switch (self) {
+            .stack, .data, .constant => true,
+            else => false,
+        };
+    }
 };
 
 pub const Register = enum {
@@ -153,6 +167,20 @@ pub const BinOp = enum {
     ne,
     gt,
     ge,
+
+    pub fn isShift(op: BinOp) bool {
+        return switch (op) {
+            .sar, .sal, .shr, .shl => true,
+            else => false,
+        };
+    }
+
+    pub fn cantHaveLargeImm(op: BinOp) bool {
+        return switch (op) {
+            .add, .sub, .mul, .bit_or, .bit_and, .bit_xor => true,
+            else => false,
+        };
+    }
 };
 
 pub const UnaryOp = enum { bit_not, negate, not };

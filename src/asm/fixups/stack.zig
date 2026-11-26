@@ -44,7 +44,7 @@ pub fn replacePseudoregisters(function: *assembly.Function, state: *lib.State) a
         }
     }
 
-    allocateStackSpace(function, bytes_allocated, state);
+    try allocateStackSpace(function, bytes_allocated, state);
 }
 
 fn replacePseudoOperand(
@@ -85,7 +85,7 @@ fn replacePseudoOperand(
     }
 }
 
-pub fn allocateStackSpace(function: *assembly.Function, bytes_required: u32, state: *lib.State) assembly.Error!void {
+pub fn allocateStackSpace(function: *assembly.Function, bytes_required: usize, state: *lib.State) assembly.Error!void {
     // 8 extra bytes for return address that call pushes
     const aligned = lib.utils.align_to(bytes_required + 8, 16);
     const instruction = assembly.Instruction{
@@ -97,5 +97,5 @@ pub fn allocateStackSpace(function: *assembly.Function, bytes_required: u32, sta
         } },
         .span = .dummy(),
     };
-    function.instructions.insert(state.gpa, 0, instruction);
+    try function.instructions.insert(state.gpa, 0, instruction);
 }
