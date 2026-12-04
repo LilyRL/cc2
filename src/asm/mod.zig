@@ -4,13 +4,11 @@ const lib = @import("../root.zig");
 const helper = @import("helper.zig");
 const lowering = @import("lowering.zig");
 pub const fixups = @import("fixups/mod.zig");
+pub const emission = @import("emission.zig");
 
 pub const Error = lib.AllocError;
 pub const lowerProgram = lowering.lowerProgram;
 
-/// Whether `n` can be encoded as a sign-extended 32-bit immediate.
-/// This deliberately uses the same half-open range as the Rust compiler,
-/// which treats `i32::MAX` itself as not fitting.
 pub fn canFitInI32(n: i64) bool {
     return n >= std.math.minInt(i32) and n < std.math.maxInt(i32);
 }
@@ -149,6 +147,28 @@ pub const Register = enum {
     xmm14,
     xmm15,
     stack_pointer,
+
+    pub fn xmmNumber(self: Register) ?u8 {
+        return switch (self) {
+            .xmm0 => 0,
+            .xmm1 => 1,
+            .xmm2 => 2,
+            .xmm3 => 3,
+            .xmm4 => 4,
+            .xmm5 => 5,
+            .xmm6 => 6,
+            .xmm7 => 7,
+            .xmm8 => 8,
+            .xmm9 => 9,
+            .xmm10 => 10,
+            .xmm11 => 11,
+            .xmm12 => 12,
+            .xmm13 => 13,
+            .xmm14 => 14,
+            .xmm15 => 15,
+            else => null,
+        };
+    }
 };
 
 pub const BinOp = enum {
@@ -180,6 +200,31 @@ pub const BinOp = enum {
             .add, .sub, .mul, .bit_or, .bit_and, .bit_xor => true,
             else => false,
         };
+    }
+
+    pub fn floatOpStr(self: BinOp) ?[]const u8 {
+        switch (self) {
+            .add => "add",
+            .sub => "sub",
+            .mul => "mul",
+            .fdiv => "div",
+            else => null,
+        }
+    }
+
+    pub fn intOpStr(self: BinOp) ?[]const u8 {
+        switch (self) {
+            .add, .sub, .sal, .sar, .shl, .shr => @tagName(self),
+            .mul => "imul",
+            .bit_and => "and",
+            .bit_xor => "xor",
+            .bit_or => "or",
+            else => null,
+        }
+    }
+
+    pub fn srcSize(self: BinOp) ?usize {
+        if (self.isShift()) 1 else null;
     }
 };
 

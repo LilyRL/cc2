@@ -92,6 +92,18 @@ pub const State = struct {
         try assembly.fixups.applyFixups(program, self);
     }
 
+    pub fn writeAsmToFile(self: *State, program: *assembly.Program, name: []const u8) WriterError {
+        const cwd = std.Io.Dir.cwd();
+        const file = try cwd.openFile(self.io, name, .{ .mode = .write_only });
+        defer file.close(self.io);
+
+        const buf = try self.gpa.alloc(u8, 4096);
+        defer self.gpa.free(buf);
+
+        const writer = file.writer(self.io, buf);
+        try assembly.emission.writeProgram(program, &writer, self);
+    }
+
     pub fn createFile(self: *State, text: []const u8, path: []const u8, name: []const u8) AllocError!FileId {
         const name_owned = try self.arena.dupe(u8, name);
         const path_owned = try self.arena.dupe(u8, path);
@@ -110,6 +122,7 @@ pub const State = struct {
 
         const cwd = std.Io.Dir.cwd();
         const file = try cwd.openFile(self.io, name, .{});
+        defer file.close(self.io);
         const length = try file.length(self.io);
         var buf = try self.arena.alloc(u8, length);
         var file_reader = file.reader(self.io, buf);

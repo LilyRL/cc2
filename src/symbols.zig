@@ -36,6 +36,14 @@ pub const SymbolAttributes = union(enum) {
         };
     }
 
+    pub fn isDefined(self: SymbolAttributes) bool {
+        return switch (self) {
+            .function => |f| f.defined,
+            .static => true,
+            .local => true,
+        };
+    }
+
     pub fn initialValue(self: SymbolAttributes) ?InitialValue {
         return switch (self) {
             .function => null,
@@ -68,5 +76,30 @@ pub const StaticInit = union(enum) {
             .float => .{ .float = constant.float },
             .double => .{ .double = constant.double },
         };
+    }
+
+    fn sizeBytes(self: StaticInit) usize {
+        switch (self) {
+            .int, .uint, .float => 4,
+            .long, .ulong, .double => 8,
+        }
+    }
+
+    fn isZero(self: StaticInit) bool {
+        switch (self) {
+            .int => |i| i == 0,
+            .uint => |u| u == 0,
+            .long => |l| l == 0,
+            .ulong => |ul| ul == 0,
+            .float => |f| f == 0.0,
+            .double => |d| d == 0.0,
+        }
+    }
+
+    fn isFloatingPoint(self: StaticInit) bool {
+        switch (self) {
+            .float, .double => true,
+            else => false,
+        }
     }
 };

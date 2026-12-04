@@ -63,6 +63,10 @@ fn run(init: std.process.Init, stdout: *std.Io.Writer, stderr: *std.Io.Writer) !
     var assembly = try attempt("lower to assembly", &state, stderr, state.lowerTacky(&tacky));
     defer assembly.deinit(gpa);
     try attempt("apply asm fixups", &state, stderr, state.asmFixups(&assembly));
+
+    try attempt("write asm to file", &state, stderr, state.writeAsmToFile(&assembly, args.assembly_path));
+
+    if (args.dont_assemble) return;
 }
 
 fn attempt(

@@ -13,6 +13,14 @@ word_size: usize,
 use_avx: bool,
 accurate_float_conversions: bool,
 
+pub fn writeDecoratedSymbol(self: Target, name: []const u8, global: bool, writer: *std.Io.Writer) lib.WriterError!void {
+    if (self.binary_format == .mach and global) {
+        try writer.print("_{s}", .{name});
+    } else {
+        try writer.writeAll(name);
+    }
+}
+
 pub fn decorateSymbol(self: Target, name: []const u8, global: bool, arena: std.mem.Allocator) lib.AllocError![]const u8 {
     if (self.binary_format == .mach and global) {
         return arena.print("_{s}", .{name});
@@ -21,23 +29,25 @@ pub fn decorateSymbol(self: Target, name: []const u8, global: bool, arena: std.m
     }
 }
 
-pub fn localLabel(self: Target, name: []const u8, arena: std.mem.Allocator) lib.AllocError![]const u8 {
-    return switch (self.binary_format) {
-        .elf => arena.print(".L{s}", .{name}),
-        .mach => arena.print("L{s}", name),
-    };
+pub fn writeLocalLabel(self: Target, name: []const u8, writer: *std.Io.Writer) lib.WriterError!void {
+    switch (self.binary_format) {
+        .elf => try writer.print(".L{s}", .{name}),
+        .mach => try writer.print("L{s}", .{name}),
+    }
 }
 
-pub fn globalDirective(self: Target, name: []const u8, global: bool, arena: std.mem.Allocator) lib.AllocError![]const u8 {
+pub fn writeGlobalDirective(self: Target, name: []const u8, global: bool, writer: *std.Io.Writer) lib.WriterError!void {
+    try writer.writeAll("    ");
     if (global) {
-        return switch (self.binary_format) {
-            .mach => arena.print(".globl _{s}", .{name}),
-            .elf => arena.print(".globl {s}", .{name}),
-        };
+        switch (self.binary_format) {
+            .mach => try writer.print(".globl _{s}", .{name}),
+            .elf => try writer.print(".globl {s}", .{name}),
+        }
     } else {
-        return switch (self.binary_format) {
-            .mach => arena.print(".private_extern {s}", .{name}),
-            .elf => name,
-        };
+        switch (self.binary_format) {
+            .mach => try writer.print(".private_extern {s}", .{name}),
+            .elf => try writer.writeAll(name),
+        }
     }
+    try writer.writeAll("\n");
 }
