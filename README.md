@@ -9,7 +9,7 @@ Currently implemented:
 - [X] Parsing
 - [X] Analysis (typechecking, resolving identifiers, etc.)
 - [X] IR
-- [ ] Assembly generation and fixups
+- [X] Assembly generation and fixups
 - [/] Debugger
 
 If you're wondering where cc1 is, it's [here](https://github.com/LilyRL/my-c-compiler).
