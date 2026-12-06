@@ -25,7 +25,13 @@ fn run(init: std.process.Init, stdout: *std.Io.Writer, stderr: *std.Io.Writer) !
     const arena = init.arena;
     const io = init.io;
 
-    const args = try attempt("parse arguments", null, stderr, lib.CompilerArgs.parse(init.minimal.args, gpa, stdout, stderr));
+    var args = try attempt(
+        "parse arguments",
+        null,
+        stderr,
+        lib.CompilerArgs.parse(init.minimal.args, gpa, arena.allocator(), stdout, stderr),
+    );
+    defer args.deinit(gpa);
 
     var state = lib.State.init(gpa, arena.allocator(), io, args);
     defer state.deinit();
@@ -58,6 +64,7 @@ fn run(init: std.process.Init, stdout: *std.Io.Writer, stderr: *std.Io.Writer) !
     }
 
     var tacky = try attempt("lower to tacky", &state, stderr, state.lowerAst(&program));
+    try attempt("apply tacky transformations", &state, stderr, state.applyTackyTransformations(&tacky));
     defer tacky.deinit(gpa);
 
     var assembly = try attempt("lower to assembly", &state, stderr, state.lowerTacky(&tacky));
@@ -67,6 +74,63 @@ fn run(init: std.process.Init, stdout: *std.Io.Writer, stderr: *std.Io.Writer) !
     try attempt("write asm to file", &state, stderr, state.writeAsmToFile(&assembly, args.assembly_path));
 
     if (args.dont_assemble) return;
+
+    try attempt("assemble with gcc", &state, stderr, assembleWithGcc(args, io, arena.allocator()));
+}
+
+fn assembleWithGcc(args: lib.CompilerArgs, io: std.Io, arena: std.mem.Allocator) !void {
+    var args_required: usize = 0;
+    args_required += 3; // "gcc" [assembly_path] -g
+    args_required += args.linked.items.len;
+    args_required += 2; // "-o" [output_path]
+    if (args.generate_object) args_required += 1;
+
+    var argv_buffer = try arena.alloc([]const u8, args_required);
+    var argc: usize = 0;
+
+    argv_buffer[argc] = "gcc";
+    argc += 1;
+    argv_buffer[argc] = args.assembly_path;
+    argc += 1;
+    argv_buffer[argc] = "-g";
+    argc += 1;
+
+    for (args.linked.items) |linked_library| {
+        argv_buffer[argc] = linked_library;
+        argc += 1;
+    }
+
+    if (args.generate_object) {
+        argv_buffer[argc] = "-c";
+        argc += 1;
+    }
+
+    argv_buffer[argc] = "-o";
+    argc += 1;
+    argv_buffer[argc] = args.output_path;
+    argc += 1;
+
+    var child = try std.process.spawn(io, .{ .argv = argv_buffer });
+    defer child.kill(io);
+
+    const term = try child.wait(io);
+
+    if (!args.keep_intermediates) {
+        removeIntermediates(io, args.assembly_path);
+    }
+
+    if (!term.success()) return error.AssemblyFailed;
+}
+
+fn removeIntermediates(io: std.Io, assembly_path: []const u8) void {
+    const cwd = std.Io.Dir.cwd();
+    cwd.deleteFile(io, assembly_path) catch {};
+
+    if (std.fs.path.dirname(assembly_path)) |dir| {
+        if (dir.len != 0) cwd.deleteDir(io, dir) catch {
+            // we dont want to delete it if it's nonempty
+        };
+    }
 }
 
 fn attempt(
@@ -97,6 +161,7 @@ fn reportError(action: []const u8, err: anyerror, state: ?*lib.State, stderr: *s
             }
         },
         error.OutOfMemory => stderr.print("out of memory\n", .{}) catch {},
+        error.AssemblyFailed => stderr.print("assembly/linking step (gcc) failed\n", .{}) catch {},
         error.InvalidArgs, error.HelpRequested => {},
         else => stderr.print("failed to {s}: {s}\n", .{ action, @errorName(err) }) catch {},
     }

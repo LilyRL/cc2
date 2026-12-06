@@ -10,7 +10,7 @@ pub const Error = lib.AllocError;
 pub const lowerProgram = lowering.lowerProgram;
 
 pub fn canFitInI32(n: i64) bool {
-    return n >= std.math.minInt(i32) and n < std.math.maxInt(i32);
+    return n >= std.math.minInt(i32) and n <= std.math.maxInt(i32);
 }
 
 pub const Program = struct {
@@ -37,13 +37,18 @@ const ConstantContext = struct {
             .uint => |v| hashConstantValue(u32, .uint, v),
             .long => |v| hashConstantValue(i64, .long, v),
             .ulong => |v| hashConstantValue(u64, .ulong, v),
-            .float => |v| hashConstantValue(u32, .float, @bitCast(if (v == 0) @as(f32, 0) else v)),
-            .double => |v| hashConstantValue(u64, .double, @bitCast(if (v == 0) @as(f64, 0) else v)),
+            .float => |v| hashConstantValue(u32, .float, @bitCast(v)),
+            .double => |v| hashConstantValue(u64, .double, @bitCast(v)),
         };
     }
 
     pub fn eql(_: ConstantContext, a: lib.Constant, b: lib.Constant) bool {
-        return std.meta.eql(a, b);
+        if (std.meta.activeTag(a) != std.meta.activeTag(b)) return false;
+        return switch (a) {
+            .float => |v| @as(u32, @bitCast(v)) == @as(u32, @bitCast(b.float)),
+            .double => |v| @as(u64, @bitCast(v)) == @as(u64, @bitCast(b.double)),
+            else => std.meta.eql(a, b),
+        };
     }
 
     fn hashConstantValue(comptime T: type, tag: lib.Constant.Type, value: T) u64 {
@@ -203,28 +208,28 @@ pub const BinOp = enum {
     }
 
     pub fn floatOpStr(self: BinOp) ?[]const u8 {
-        switch (self) {
+        return switch (self) {
             .add => "add",
             .sub => "sub",
             .mul => "mul",
             .fdiv => "div",
             else => null,
-        }
+        };
     }
 
     pub fn intOpStr(self: BinOp) ?[]const u8 {
-        switch (self) {
+        return switch (self) {
             .add, .sub, .sal, .sar, .shl, .shr => @tagName(self),
             .mul => "imul",
             .bit_and => "and",
             .bit_xor => "xor",
             .bit_or => "or",
             else => null,
-        }
+        };
     }
 
     pub fn srcSize(self: BinOp) ?usize {
-        if (self.isShift()) 1 else null;
+        return if (self.isShift()) 1 else null;
     }
 };
 
@@ -242,7 +247,7 @@ pub const CondCode = enum {
     b, //  unsigned and a < b
     be, // unsigned and a <= b
 
-    fn format(self: CondCode) []const u8 {
+    pub fn format(self: CondCode) []const u8 {
         return switch (self) {
             .eq => "e",
             .ne => "ne",

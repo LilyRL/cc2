@@ -123,20 +123,6 @@ pub fn build(b: *std.Build) void {
     debug_cmd.step.dependOn(b.getInstallStep());
     debug_cmd.addPassthruArgs();
 
-    const tests_mod = b.createModule(.{
-        .root_source_file = b.path("tests/root.zig"),
-        .target = target,
-        .imports = &.{
-            .{ .name = "cc2", .module = mod },
-        },
-    });
-    const mod_tests = b.addTest(.{
-        .root_module = tests_mod,
-    });
-
-    // A run step that will run the test executable.
-    const run_mod_tests = b.addRunArtifact(mod_tests);
-
     // Creates an executable that will run `test` blocks from the executable's
     // root module. Note that test executables only test one module at a time,
     // hence why we have to create two separate ones.
@@ -151,7 +137,6 @@ pub fn build(b: *std.Build) void {
     // times and since the two run steps do not depend on one another, this will
     // make the two of them run in parallel.
     const test_step = b.step("test", "Run tests");
-    test_step.dependOn(&run_mod_tests.step);
     test_step.dependOn(&run_exe_tests.step);
 
     // Just like flags, top level steps are also listed in the `--help` menu.

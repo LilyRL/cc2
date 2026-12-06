@@ -1,7 +1,8 @@
-const lib = @import("root.zig");
+const lib = @import("../root.zig");
 const std = @import("std");
 
-pub const eval = @import("tacky_eval.zig");
+pub const eval = @import("eval.zig");
+pub const transformations = @import("transformations.zig");
 
 pub const Program = struct {
     declarations: std.ArrayList(TopLevel),
@@ -176,7 +177,7 @@ const Instructions = struct {
     }
 
     fn createTemporarySuffix(self: *Instructions, base: lib.Identifier, suffix: []const u8, ty: lib.Type) lib.AllocError!Value {
-        const tmp_name = try self.state.identifiers.addSuffixStr(base, suffix);
+        const tmp_name = try self.state.identifiers.makeUniqueSuffix(base, suffix);
         try self.state.symbols.put(tmp_name, .temporary(ty));
         return .{ .variable = tmp_name };
     }
@@ -574,6 +575,8 @@ fn lowerStmt(stmt: *lib.ast.Stmt, instructions: *Instructions, state: *lib.State
                 .expr => |e| _ = try lowerExpr(e, instructions, state),
                 .none => {},
             }
+
+            try instructions.label(start_label);
 
             if (f.cond) |condition| {
                 try instructions.comment("for loop condition");

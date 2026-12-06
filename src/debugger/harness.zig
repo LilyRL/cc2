@@ -20,7 +20,7 @@ pub fn compile(init: std.process.Init, app_state: *AppState) !void {
     const stderr = &buffered_err.interface;
     defer stderr.flush() catch {};
 
-    const args = try lib.CompilerArgs.parse(init.minimal.args, gpa, stdout, stderr);
+    const args = try lib.CompilerArgs.parse(init.minimal.args, gpa, arena.allocator(), stdout, stderr);
     var state = lib.State.init(gpa, arena.allocator(), init.io, args);
     errdefer app_state.compiler_state = state;
 

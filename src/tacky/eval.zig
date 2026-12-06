@@ -1,5 +1,5 @@
 const std = @import("std");
-const lib = @import("root.zig");
+const lib = @import("../root.zig");
 const tacky = lib.tacky;
 const Constant = lib.Constant;
 

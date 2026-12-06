@@ -25,7 +25,7 @@ pub const parser = @import("parser.zig");
 pub const lexer = @import("lexer.zig");
 pub const preprocessor = @import("preprocessor/mod.zig");
 pub const symbols = @import("symbols.zig");
-pub const tacky = @import("tacky.zig");
+pub const tacky = @import("tacky/mod.zig");
 pub const assembly = @import("asm/mod.zig");
 
 pub const AllocError = std.mem.Allocator.Error;
@@ -77,11 +77,14 @@ pub const State = struct {
 
     pub fn runAnalysis(self: *State, program: *ast.Program) analysis.Error!void {
         try analysis.runAnalysis(program, self);
-        self.symbols = symbols;
     }
 
     pub fn lowerAst(self: *State, program: *const ast.Program) tacky.Error!tacky.Program {
         return tacky.lowerProgram(program, self);
+    }
+
+    pub fn applyTackyTransformations(self: *State, program: *tacky.Program) tacky.transformations.Error!void {
+        return tacky.transformations.applyTransformations(program, self);
     }
 
     pub fn lowerTacky(self: *State, program: *const tacky.Program) assembly.Error!assembly.Program {
@@ -92,16 +95,19 @@ pub const State = struct {
         try assembly.fixups.applyFixups(program, self);
     }
 
-    pub fn writeAsmToFile(self: *State, program: *assembly.Program, name: []const u8) WriterError {
+    pub fn writeAsmToFile(self: *State, program: *assembly.Program, name: []const u8) !void {
         const cwd = std.Io.Dir.cwd();
-        const file = try cwd.openFile(self.io, name, .{ .mode = .write_only });
+        if (std.fs.path.dirname(name)) |dir| {
+            if (dir.len != 0) try cwd.createDirPath(self.io, dir);
+        }
+
+        const file = try cwd.createFile(self.io, name, .{});
         defer file.close(self.io);
 
-        const buf = try self.gpa.alloc(u8, 4096);
-        defer self.gpa.free(buf);
-
-        const writer = file.writer(self.io, buf);
-        try assembly.emission.writeProgram(program, &writer, self);
+        var buf: [4096]u8 = undefined;
+        var writer = file.writer(self.io, &buf);
+        try assembly.emission.writeProgram(program, &writer.interface, self);
+        try writer.flush();
     }
 
     pub fn createFile(self: *State, text: []const u8, path: []const u8, name: []const u8) AllocError!FileId {

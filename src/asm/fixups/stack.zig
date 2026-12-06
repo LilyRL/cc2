@@ -91,7 +91,7 @@ pub fn allocateStackSpace(function: *assembly.Function, bytes_required: usize, s
     const instruction = assembly.Instruction{
         .tag = .{ .binary = .{
             .ty = .quadword,
-            .operator = .add,
+            .operator = .sub,
             .src = .{ .imm = @intCast(aligned) },
             .dst = .{ .reg = .stack_pointer },
         } },

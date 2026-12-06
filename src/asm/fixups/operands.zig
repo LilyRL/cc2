@@ -14,11 +14,12 @@ const BinOp = assembly.BinOp;
 
 const r10: Operand = .{ .reg = .r10 };
 const r11: Operand = .{ .reg = .r11 };
+const r12: Operand = .{ .reg = .r12 };
 const xmm10: Operand = .{ .reg = .xmm10 };
 const xmm11: Operand = .{ .reg = .xmm11 };
 
 fn scratch(ty: Type) Operand {
-    return if (ty.isFloat()) xmm11 else r10;
+    return if (ty.isFloat()) xmm11 else r12;
 }
 
 fn secondScratch(ty: Type) Operand {
@@ -54,14 +55,9 @@ fn doubleMemoryReplacement(current: Instruction.Tag) Replacement {
             result.add(emit.mov(z.ty, reg, z.operand));
         },
         .binary => |b| {
-            if (b.operator == .bit_xor and (b.src.isMemory() or b.dst.isMemory())) {
+            if (cantHaveDoubleMemory(b.operator) and b.src.isMemory() and b.dst.isMemory()) {
                 const reg = scratch(b.ty);
-                const reg2 = secondScratch(b.ty);
-                result.add(emit.binary(b.ty, .bit_xor, b.src, reg));
-                result.add(emit.mov(b.ty, reg, reg2));
-                result.add(emit.mov(b.ty, reg2, b.dst));
-            } else if (cantHaveDoubleMemory(b.operator) and b.src.isMemory() and b.dst.isMemory()) {
-                const reg = scratch(b.ty);
+                result.add(emit.mov(b.ty, b.dst, reg));
                 result.add(emit.binary(b.ty, b.operator, b.src, reg));
                 result.add(emit.mov(b.ty, reg, b.dst));
             } else if (b.operator.isShift() and b.src.isMemory()) {

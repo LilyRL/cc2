@@ -13,17 +13,17 @@ pub fn writeProgram(program: *const assembly.Program, writer: *Writer, state: *S
     var const_iter = program.constants.valueIterator();
     while (const_iter.next()) |constant| {
         try writeConstant(constant, writer, state);
-        try writer.writeAll('\n');
+        try writer.writeAll("\n");
     }
 
-    for (program.variables.items) |variable| {
+    for (program.variables.items) |*variable| {
         try writeVariable(variable, writer, state);
-        try writer.writeAll('\n');
+        try writer.writeAll("\n");
     }
 
-    for (program.functions.items) |func| {
+    for (program.functions.items) |*func| {
         try writeFunction(func, writer, state);
-        try writer.writeAll('\n');
+        try writer.writeAll("\n");
     }
 }
 
@@ -31,15 +31,15 @@ fn writeFunction(function: *assembly.Function, writer: *Writer, state: *State) E
     const name = state.identifiers.get(function.name).?;
 
     if (state.target.binary_format == .elf)
-        try writer.print("    .type {} @function\n", .{name});
+        try writer.print("    .type {s} @function\n", .{name});
 
     try state.target.writeGlobalDirective(name, function.global, writer);
     try writer.writeAll("    .text\n");
     try state.target.writeDecoratedSymbol(name, function.global, writer);
     try writer.writeAll(":\n    pushq %rbp\n    movq %rsp, %rbp\n");
 
-    for (function.instructions) |instruction| {
-        try writeInstruction(instruction);
+    for (function.instructions.items) |instruction| {
+        try writeInstruction(instruction, writer, state);
     }
 }
 
@@ -52,7 +52,7 @@ const Helper = struct {
         try self.writer.writeAll(str);
     }
 
-    fn @"type"(self: Helper, ty: assembly.Type) Error!void {
+    fn typeSuffix(self: Helper, ty: assembly.Type) Error!void {
         switch (ty) {
             .longword => try self.writer.writeAll("l"),
             .quadword => try self.writer.writeAll("q"),
@@ -61,7 +61,15 @@ const Helper = struct {
         }
     }
 
-    fn _writeOp(self: Helper, op: assembly.Operand, size: u32) Error!void {
+    fn floatSuffix(ty: assembly.Type) []const u8 {
+        return switch (ty) {
+            .single => "ss",
+            .double => "sd",
+            else => unreachable,
+        };
+    }
+
+    fn _writeOp(self: Helper, op: assembly.Operand, size: usize) Error!void {
         switch (op) {
             .imm => |i| try self.writer.print("${}", .{i}),
             .reg => |register| {
@@ -158,9 +166,9 @@ const Helper = struct {
                 try self.writer.writeAll(register_name);
             },
             .stack => |offset| try self.writer.print("{}(%rbp)", .{offset}),
-            .data => |name| try self.writer.print("{s}(%rip)", .{self.state.identifiers.get(name).?}),
-            .constant => |name| {
-                const name_str = self.state.identifiers.get(name).?;
+            .data => |data_name| try self.writer.print("{s}(%rip)", .{self.state.identifiers.get(data_name).?}),
+            .constant => |constant_name| {
+                const name_str = self.state.identifiers.get(constant_name).?;
                 switch (self.state.target.binary_format) {
                     .elf => try self.writer.print(".L{s}(%rip)", .{name_str}),
                     .mach => try self.writer.print("L{s}(%rip)", .{name_str}),
@@ -175,7 +183,7 @@ const Helper = struct {
         try self._writeOp(op, ty.sizeBytes());
     }
 
-    fn firstOpSize(self: Helper, op: assembly.Operand, size: u32) Error!void {
+    fn firstOpSize(self: Helper, op: assembly.Operand, size: usize) Error!void {
         try self.writer.writeAll(" ");
         try self._writeOp(op, size);
     }
@@ -185,26 +193,17 @@ const Helper = struct {
         try self._writeOp(op, ty.sizeBytes());
     }
 
-    fn nextOpSize(self: Helper, op: assembly.Operand, size: u32) Error!void {
+    fn nextOpSize(self: Helper, op: assembly.Operand, size: usize) Error!void {
         try self.writer.writeAll(", ");
         try self._writeOp(op, size);
     }
 
-    fn ops(self: Helper, operands: []assembly.Operand, ty: assembly.Type) Error!void {
-        if (ops.len == 0) return;
+    fn ops(self: Helper, operands: []const assembly.Operand, ty: assembly.Type) Error!void {
+        if (operands.len == 0) return;
 
         try self.firstOp(operands[0], ty);
-        for (ops[1..]) |op| {
+        for (operands[1..]) |op| {
             try self.nextOp(op, ty);
-        }
-    }
-
-    fn opsSize(self: Helper, operands: []assembly.Operand, size: u32) Error!void {
-        if (ops.len == 0) return;
-
-        try self.firstOpSize(operands[0], size);
-        for (ops[1..]) |op| {
-            try self.nextOpSize(op, size);
         }
     }
 
@@ -218,13 +217,12 @@ const Helper = struct {
 };
 
 fn writeInstruction(instruction: assembly.Instruction, writer: *Writer, state: *State) Error!void {
-    const helper = Helper{ .writer = writer };
-    defer helper.newline();
+    const helper = Helper{ .writer = writer, .state = state };
 
     switch (instruction.tag) {
         .mov => |mov| {
             try helper.name("mov");
-            try helper.type(mov.ty);
+            try helper.typeSuffix(mov.ty);
             try helper.ops(&.{ mov.src, mov.dst }, mov.ty);
         },
         .ret => {
@@ -240,8 +238,8 @@ fn writeInstruction(instruction: assembly.Instruction, writer: *Writer, state: *
             };
 
             try helper.name(name);
-            try helper.type(u.ty);
-            try helper.firstOp(u.operator, u.ty);
+            try helper.typeSuffix(u.ty);
+            try helper.firstOp(u.operand, u.ty);
         },
         .binary => |b| {
             if (b.ty.isFloat() and b.operator == .bit_xor) {
@@ -262,7 +260,7 @@ fn writeInstruction(instruction: assembly.Instruction, writer: *Writer, state: *
                     b.operator.intOpStr() orelse unreachable;
 
                 try helper.name(op_str);
-                try helper.type(b.ty);
+                try helper.typeSuffix(b.ty);
                 try helper.firstOpSize(b.src, src_size);
                 try helper.nextOp(b.dst, b.ty);
             }
@@ -281,23 +279,23 @@ fn writeInstruction(instruction: assembly.Instruction, writer: *Writer, state: *
         },
         .div => |div| {
             try helper.name("div");
-            try helper.type(div.ty);
+            try helper.typeSuffix(div.ty);
             try helper.firstOp(div.operand, div.ty);
         },
         .idiv => |idiv| {
             try helper.name("idiv");
-            try helper.type(idiv.ty);
+            try helper.typeSuffix(idiv.ty);
             try helper.firstOp(idiv.operand, idiv.ty);
         },
         .cdq => |ty| switch (ty) {
             .longword => try helper.name("cdq"),
             .quadword => try helper.name("cqo"),
-            else => std.debug.panic("cdq has no form for {}", @tagName(ty)),
+            else => std.debug.panic("cdq has no form for {s}", .{@tagName(ty)}),
         },
         .cmp => |cmp| {
-            const name = if (cmp.ty.isFloat()) "comi" else "cmp";
+            const name = if (cmp.ty.isFloat()) "ucomi" else "cmp";
             try helper.name(name);
-            try helper.type(cmp.ty);
+            try helper.typeSuffix(cmp.ty);
             try helper.ops(&.{ cmp.lhs, cmp.rhs }, cmp.ty);
         },
         .jump => |target| {
@@ -311,12 +309,13 @@ fn writeInstruction(instruction: assembly.Instruction, writer: *Writer, state: *
             const cc = jump.cc.format();
             try helper.name("j");
             try helper.put(cc);
+            try helper.put(" ");
 
             const name = state.identifiers.get(jump.target).?;
             try state.target.writeLocalLabel(name, writer);
         },
         .set_cc => |set| {
-            const cc = jump.cc.format();
+            const cc = set.cc.format();
             try helper.name("set");
             try helper.put(cc);
 
@@ -324,7 +323,8 @@ fn writeInstruction(instruction: assembly.Instruction, writer: *Writer, state: *
         },
         .label => |ident| {
             const name = state.identifiers.get(ident).?;
-            try writer.print("{s}:", .{name});
+            try state.target.writeLocalLabel(name, writer);
+            try helper.put(":");
         },
         .comment => |s| try writer.print("    # {s}", .{s}),
         .call => |ident| {
@@ -333,7 +333,7 @@ fn writeInstruction(instruction: assembly.Instruction, writer: *Writer, state: *
 
             const attributes = state.symbols.get(ident).?.attributes;
             const name = state.identifiers.get(ident).?;
-            try state.target.writeDecoratedSymbol(name, attributes.isGlobal());
+            try state.target.writeDecoratedSymbol(name, attributes.isGlobal(), writer);
 
             if (state.target.binary_format == .elf and !attributes.isDefined()) {
                 try helper.put("@PLT");
@@ -353,24 +353,33 @@ fn writeInstruction(instruction: assembly.Instruction, writer: *Writer, state: *
         .convert => |convert| {
             if (convert.src_ty == convert.dst_ty) {
                 try helper.name("mov");
-                try helper.type(mov.ty);
-                try helper.ops(&.{ mov.src, mov.dst }, mov.ty);
-            } else {
-                if (convert.src_ty.isFloat() and convert.dst_ty.isFloat()) {
-                    try writer.print("    cvt{}2{}", .{ convert.src_ty, convert.dst_ty });
-                } else if (convert.src_ty.isFloat() and !convert.dst_ty.isFloat()) {
-                    try writer.print("    cvt{}2si{}", .{ convert.src_ty, convert.dst_ty });
-                } else if (convert.src_ty.isFloat() and !convert.dst_ty.isFloat()) {
-                    try writer.print("    cvt{}2si{}", .{ convert.src_ty, convert.dst_ty });
-                } else {
-                    std.debug.panic("invalid convert instruction {} -> {}", .{ @tagName(convert.src_ty), @tagName(convert.dst_ty) });
-                }
-
+                try helper.typeSuffix(convert.src_ty);
                 try helper.firstOp(convert.src, convert.src_ty);
                 try helper.nextOp(convert.dst, convert.dst_ty);
+            } else if (convert.src_ty.isFloat() and convert.dst_ty.isFloat()) {
+                try writer.print(
+                    "    cvt{s}2{s}",
+                    .{ Helper.floatSuffix(convert.src_ty), Helper.floatSuffix(convert.dst_ty) },
+                );
+                try helper.firstOp(convert.src, convert.src_ty);
+                try helper.nextOp(convert.dst, convert.dst_ty);
+            } else if (convert.src_ty.isFloat() and !convert.dst_ty.isFloat()) {
+                try writer.print("    cvtt{s}2si", .{Helper.floatSuffix(convert.src_ty)});
+                try helper.typeSuffix(convert.dst_ty);
+                try helper.firstOp(convert.src, convert.src_ty);
+                try helper.nextOp(convert.dst, convert.dst_ty);
+            } else if (!convert.src_ty.isFloat() and convert.dst_ty.isFloat()) {
+                try writer.print("    cvtsi2{s}", .{Helper.floatSuffix(convert.dst_ty)});
+                try helper.typeSuffix(convert.src_ty);
+                try helper.firstOp(convert.src, convert.src_ty);
+                try helper.nextOp(convert.dst, convert.dst_ty);
+            } else {
+                std.debug.panic("invalid convert instruction {s} -> {s}", .{ @tagName(convert.src_ty), @tagName(convert.dst_ty) });
             }
         },
     }
+
+    try helper.newline();
 }
 
 // TODO: write a convenience function that both writeConstant and writeVariable call, to remove biolerplate
@@ -382,11 +391,12 @@ fn writeConstant(constant: *assembly.StaticConstant, writer: *Writer, state: *St
 
     switch (state.target.binary_format) {
         .elf => try writer.print("    .align {}\n", .{constant.alignment}),
-        .mach => try writer.print("    .literal {}\n    .balign {}", .{ constant.alignment, constant.alignment }),
+        .mach => try writer.print("    .literal {}\n    .balign {}\n", .{ constant.alignment, constant.alignment }),
     }
 
-    try writer.print("    {s}:\n", .{name});
     try writer.writeAll("    ");
+    try state.target.writeLocalLabel(name, writer);
+    try writer.writeAll(":\n    ");
     try writeStaticInit(constant.init, writer);
 
     if (constant.alignment == 16) {
@@ -400,16 +410,17 @@ fn writeVariable(variable: *assembly.StaticVariable, writer: *Writer, state: *St
     const in_bss = variable.init.isZero() and !variable.init.isFloatingPoint();
 
     const name = state.identifiers.get(variable.name).?;
-    try state.target.writeGlobalDirective(name, false, writer);
-    try writer.writeAll(if (in_bss) ".bss" else ".data");
+    try state.target.writeGlobalDirective(name, variable.global, writer);
+    try writer.writeAll(if (in_bss) "    .bss\n" else "    .data\n");
 
     switch (state.target.binary_format) {
         .elf => try writer.print("    .align {}\n", .{variable.alignment}),
-        .mach => try writer.print("    .literal {}\n    .balign {}", .{ variable.alignment, variable.alignment }),
+        .mach => try writer.print("    .literal {}\n    .balign {}\n", .{ variable.alignment, variable.alignment }),
     }
 
-    try writer.print("    {s}:\n", .{name});
     try writer.writeAll("    ");
+    try state.target.writeDecoratedSymbol(name, variable.global, writer);
+    try writer.writeAll(":\n    ");
 
     if (in_bss) {
         try writer.print(".zero {}", .{variable.init.sizeBytes()});
@@ -426,8 +437,10 @@ fn writeVariable(variable: *assembly.StaticVariable, writer: *Writer, state: *St
 
 fn writeStaticInit(init: lib.symbols.StaticInit, writer: *Writer) Error!void {
     switch (init) {
-        .int, .uint => |i| try writer.print(".long {}", .{i}),
-        .long, .ulong => |i| try writer.print(".quad {}", .{i}),
+        .int => |i| try writer.print(".long {}", .{i}),
+        .uint => |i| try writer.print(".long {}", .{i}),
+        .long => |i| try writer.print(".quad {}", .{i}),
+        .ulong => |i| try writer.print(".quad {}", .{i}),
         .float => |f| try writer.print(".long {} # {}", .{ @as(u32, @bitCast(f)), f }),
         .double => |f| try writer.print(".quad {} # {}", .{ @as(u64, @bitCast(f)), f }),
     }

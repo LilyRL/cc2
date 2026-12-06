@@ -37,17 +37,12 @@ pub fn writeLocalLabel(self: Target, name: []const u8, writer: *std.Io.Writer) l
 }
 
 pub fn writeGlobalDirective(self: Target, name: []const u8, global: bool, writer: *std.Io.Writer) lib.WriterError!void {
+    if (!global) return;
+
     try writer.writeAll("    ");
-    if (global) {
-        switch (self.binary_format) {
-            .mach => try writer.print(".globl _{s}", .{name}),
-            .elf => try writer.print(".globl {s}", .{name}),
-        }
-    } else {
-        switch (self.binary_format) {
-            .mach => try writer.print(".private_extern {s}", .{name}),
-            .elf => try writer.writeAll(name),
-        }
+    switch (self.binary_format) {
+        .mach => try writer.print(".globl _{s}", .{name}),
+        .elf => try writer.print(".globl {s}", .{name}),
     }
     try writer.writeAll("\n");
 }

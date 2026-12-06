@@ -26,7 +26,8 @@ pub const stages = [_]Stage{
     .{ .name = "check if gotos point somewhere valid", .run = checkIfAllGotosPointSomewhereValid },
     .{ .name = "check types", .run = types.checkAllTypes },
     .{ .name = "collect switch cases", .run = switch_cases.collectAllSwitchCases },
-    .{ .name = "remove redundant casts", .run = removeRedundantCasts },
+    // this unfortunately changes behaviour, fails round_trip_casts
+    // .{ .name = "remove redundant casts", .run = removeRedundantCasts },
 };
 
 pub fn runAnalysis(program: *lib.ast.Program, state: *lib.State) Error!void {

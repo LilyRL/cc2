@@ -78,28 +78,28 @@ pub const StaticInit = union(enum) {
         };
     }
 
-    fn sizeBytes(self: StaticInit) usize {
-        switch (self) {
+    pub fn sizeBytes(self: StaticInit) usize {
+        return switch (self) {
             .int, .uint, .float => 4,
             .long, .ulong, .double => 8,
-        }
+        };
     }
 
-    fn isZero(self: StaticInit) bool {
-        switch (self) {
+    pub fn isZero(self: StaticInit) bool {
+        return switch (self) {
             .int => |i| i == 0,
             .uint => |u| u == 0,
             .long => |l| l == 0,
             .ulong => |ul| ul == 0,
             .float => |f| f == 0.0,
             .double => |d| d == 0.0,
-        }
+        };
     }
 
-    fn isFloatingPoint(self: StaticInit) bool {
-        switch (self) {
+    pub fn isFloatingPoint(self: StaticInit) bool {
+        return switch (self) {
             .float, .double => true,
             else => false,
-        }
+        };
     }
 };

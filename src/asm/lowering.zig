@@ -167,7 +167,6 @@ fn lowerInstruction(tacky: lib.tacky.Instruction, out: *Instructions) Error!void
             const is_signed_int = b.lhs.ty(&out.state.symbols).isSignedInteger();
             const is_float = b.lhs.ty(&out.state.symbols).isFloatingPoint();
             const ty = out.valueType(b.lhs);
-            const dst_ty = out.valueType(b.dst);
             const lhs = try out.lowerValue(b.lhs);
             const rhs = try out.lowerValue(b.rhs);
             const dst = try out.lowerValue(b.dst);
@@ -176,7 +175,7 @@ fn lowerInstruction(tacky: lib.tacky.Instruction, out: *Instructions) Error!void
                 .div, .mod => {
                     if (is_float) {
                         if (b.op == .div) {
-                            try out.mov(ty, lhs, dst);
+                            try out.mov(ty, lhs, xmm10);
                             try out.binary(ty, .fdiv, rhs, xmm10);
                             try out.mov(ty, xmm10, dst);
                         } else {
@@ -213,7 +212,6 @@ fn lowerInstruction(tacky: lib.tacky.Instruction, out: *Instructions) Error!void
                         else => unreachable,
                     };
 
-                    try out.mov(dst_ty, .{ .imm = 0 }, dst);
                     try out.cmp(ty, rhs, lhs);
                     try out.setCC(cond_code, dst);
                 },
@@ -385,6 +383,8 @@ fn lowerInstruction(tacky: lib.tacky.Instruction, out: *Instructions) Error!void
                 try out.convert(r11, src_asm_type, xmm9, asm_float_type);
                 try out.binary(asm_float_type, .add, xmm9, xmm9);
                 try out.mov(asm_float_type, xmm9, dst);
+
+                try out.label(end_label);
 
                 return;
             }

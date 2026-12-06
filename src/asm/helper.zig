@@ -120,7 +120,7 @@ pub const Instructions = struct {
     pub fn allocateStack(self: *Self, bytes: usize) Error!void {
         try self.addTag(.{ .binary = .{
             .ty = .quadword,
-            .operator = .add,
+            .operator = .sub,
             .src = .{ .imm = @intCast(bytes) },
             .dst = .{ .reg = .stack_pointer },
         } });
@@ -129,7 +129,7 @@ pub const Instructions = struct {
     pub fn deallocateStack(self: *Self, bytes: usize) Error!void {
         try self.addTag(.{ .binary = .{
             .ty = .quadword,
-            .operator = .sub,
+            .operator = .add,
             .src = .{ .imm = @intCast(bytes) },
             .dst = .{ .reg = .stack_pointer },
         } });
@@ -143,7 +143,12 @@ pub const Instructions = struct {
     }
 
     pub fn constantOperand(self: *Self, constant: lib.Constant, alignment: usize, name_str: []const u8) Error!Operand {
-        const name = if (self.constants.get(constant)) |c| c.name else blk: {
+        if (self.constants.getPtr(constant)) |c| {
+            c.alignment = @max(c.alignment, alignment);
+            return .{ .constant = c.name };
+        }
+
+        const name = blk: {
             const ident = try self.state.identifiers.random(name_str);
             try self.constants.put(constant, .{
                 .init = lib.symbols.StaticInit.fromConstant(constant),
