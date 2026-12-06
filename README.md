@@ -10,7 +10,7 @@ Currently implemented (up to chapter 13):
 - [X] Analysis (typechecking, resolving identifiers, etc.)
 - [X] IR
 - [X] Assembly generation and fixups
-- [/] Debugger
+- [-] Debugger
 - [ ] Rewritten test harness
 
 If you're wondering where cc1 is, it's [here](https://github.com/LilyRL/my-c-compiler).
