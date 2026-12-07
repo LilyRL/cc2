@@ -423,7 +423,7 @@ fn checkExpr(expr: *ast.Expr, state: State) Error!void {
                         .stage = .typecheck,
                         .message = "attempted to call a non-function",
                         .span = expr.span,
-                        .labels = &.{.{ .span = callee.declared_at, .message = "variable declared here" }},
+                        .labels = &.{.{ .span = state.symbols.get(c.name).?.declared_at, .message = "variable declared here" }},
                     });
                     expr.ty = .int;
                 },
