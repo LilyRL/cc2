@@ -313,6 +313,8 @@ fn checkExpr(expr: *ast.Expr, state: State) Error!void {
                     .span = expr.span,
                     .labels = &.{.{ .span = state.symbols.get(i).?.declared_at, .message = "function declared here" }},
                 });
+                // we have to or it panics... duh
+                expr.ty = .int;
             } else {
                 expr.ty = variable_type;
             }
