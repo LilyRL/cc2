@@ -407,9 +407,13 @@ fn checkExpr(expr: *ast.Expr, state: State) Error!void {
                         });
                     }
 
-                    for (c.args, f.parameters) |arg, param_type| {
+                    const matched = @min(c.args.len, f.parameters.len);
+                    for (c.args[0..matched], f.parameters[0..matched]) |arg, param_type| {
                         try checkExpr(arg, state);
                         try convertTo(arg, param_type, state.arena);
+                    }
+                    for (c.args[matched..]) |arg| {
+                        try checkExpr(arg, state);
                     }
 
                     expr.ty = f.return_type;
@@ -419,8 +423,9 @@ fn checkExpr(expr: *ast.Expr, state: State) Error!void {
                         .stage = .typecheck,
                         .message = "attempted to call a non-function",
                         .span = expr.span,
-                        .labels = &.{.{ .span = state.symbols.get(c.name).?.declared_at, .message = "variable declared here" }},
+                        .labels = &.{.{ .span = callee.declared_at, .message = "variable declared here" }},
                     });
+                    expr.ty = .int;
                 },
             }
         },

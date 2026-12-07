@@ -1,0 +1,11 @@
+// should fail: validate
+// extra credit: compound
+// Can't perform +=/-= with void * lvalue
+// NOTE: GCC/Clang permit this as a language extension
+void *malloc(unsigned long size);
+
+int main(void) {
+    void *buff = malloc(100);
+    buff += 3;
+    return 0;
+}

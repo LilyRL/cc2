@@ -103,11 +103,11 @@ const Parser = struct {
                     return self.newStmt(.{ .@"if" = .{ .cond = cond, .if_true = if_true, .if_false = if_false } }, span);
                 },
                 .@"return" => {
-                    const return_val = if ((try self.peekOrError()).tag == .semicolon)
-                        @panic("void type unimplemented")
-                        // try self.newExpr(.{ .literal = .void }, self.currentCharSpan())
-                    else
-                        try self.parseExpr(0);
+                    if ((try self.peekOrError()).tag == .semicolon) {
+                        try self.addDiagnostic("return without a value is not supported", token.span);
+                        return Error.Invalid;
+                    }
+                    const return_val = try self.parseExpr(0);
                     try self.consume(.semicolon);
                     const span = start.join(self.prev().span);
                     return self.newStmt(.{ .@"return" = return_val }, span);
@@ -485,7 +485,8 @@ const Parser = struct {
                     try storage_classes.append(self.gpa, specifier);
                 },
                 .void => {
-                    @panic("void type unimplemented");
+                    try self.addDiagnostic("void type is not supported", span);
+                    return Error.Invalid;
                 },
             }
         }
@@ -845,7 +846,10 @@ const Parser = struct {
                 .long => return .long,
                 .float => return .float,
                 .double => return .double,
-                .void => @panic("void type unimplemented!"),
+                .void => {
+                    try self.addDiagnostic("void type is not supported", span);
+                    return Error.Invalid;
+                },
                 .static, .@"extern" => unreachable,
             }
         } else {

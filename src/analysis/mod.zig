@@ -26,17 +26,17 @@ pub const stages = [_]Stage{
     .{ .name = "check if gotos point somewhere valid", .run = checkIfAllGotosPointSomewhereValid },
     .{ .name = "check types", .run = types.checkAllTypes },
     .{ .name = "collect switch cases", .run = switch_cases.collectAllSwitchCases },
-    // this unfortunately changes behaviour, fails round_trip_casts
+    // this unfortunately changes behaviour, fails test round_trip_casts
     // .{ .name = "remove redundant casts", .run = removeRedundantCasts },
 };
 
 pub fn runAnalysis(program: *lib.ast.Program, state: *lib.State) Error!void {
     for (stages) |stage| {
         try stage.run(program, state);
-    }
 
-    if (!state.diagnostics.isEmpty()) {
-        return Error.Invalid;
+        if (!state.diagnostics.isEmpty()) {
+            return Error.Invalid;
+        }
     }
 }
 
@@ -410,6 +410,14 @@ pub fn checkForInvalidLValues(program: *lib.ast.Program, compiler_state: *lib.St
                             // tick!
                         },
                         else => try state.diagnostics.addMessage(.analysis, "invalid lvalue", expr.span),
+                    }
+
+                    return state;
+                },
+                .prefix, .postfix => |p| {
+                    switch (p.target.tag) {
+                        .variable => {},
+                        else => try state.diagnostics.addMessage(.analysis, "invalid lvalue", p.target.span),
                     }
 
                     return state;

@@ -48,7 +48,7 @@ span: Span,
 message: []const u8,
 labels: []const Label,
 
-pub const Stage = enum { preprocess, lex, parse, resolve, analysis, typecheck, consteval, codegen };
+pub const Stage = enum { preprocess, lex, parse, resolve, analysis, typecheck, consteval, codegen, builtin };
 
 pub const Label = struct {
     span: Span,
@@ -95,10 +95,12 @@ fn printSpan(out: *std.Io.Writer, span: Span, file: ?lib.File, hl: []const u8) l
             }
         }
 
+        const tail_start = @min(end, end_line_last_char);
+
         if (end_line != start_line) {
-            try out.print("{s}{d: >4} |  {s}{s}{s}{s}", .{ ansi.reset, end_line, hl, f.source[end_line_first_char..end], ansi.reset, f.source[end..end_line_last_char] });
+            try out.print("{s}{d: >4} |  {s}{s}{s}{s}", .{ ansi.reset, end_line, hl, f.source[end_line_first_char..end], ansi.reset, f.source[tail_start..end_line_last_char] });
         } else {
-            try out.print("{s}{s}", .{ ansi.reset, f.source[end..end_line_last_char] });
+            try out.print("{s}{s}", .{ ansi.reset, f.source[tail_start..end_line_last_char] });
         }
     } else {
         try out.writeAll("Could not load source for this file");
@@ -117,6 +119,7 @@ pub fn print(self: *const Diagnostic, state: *const lib.State, out: *std.Io.Writ
         .analysis => "error(analysis): ",
         .consteval => "error(const evaluation): ",
         .codegen => "error(code generation): ",
+        .builtin => "error(builtin expansion): ",
     });
 
     try out.writeAll(ansi.fg.high_intensity.white);

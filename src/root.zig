@@ -27,6 +27,8 @@ pub const preprocessor = @import("preprocessor/mod.zig");
 pub const symbols = @import("symbols.zig");
 pub const tacky = @import("tacky/mod.zig");
 pub const assembly = @import("asm/mod.zig");
+pub const harness = @import("harness.zig");
+pub const builtins = @import("builtins.zig");
 
 pub const AllocError = std.mem.Allocator.Error;
 pub const WriterError = std.Io.Writer.Error;

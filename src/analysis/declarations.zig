@@ -203,6 +203,8 @@ fn resolveExpression(expr: *ast.Expr, state: *ResolveState) Error!void {
         .call => |*c| {
             if (state.scope.get(c.name)) |prev| {
                 c.name = prev.resolved_name;
+            } else {
+                try state.diagnostics.addMessage(.resolve, "undeclared function", expr.span);
             }
 
             for (c.args) |arg| {
