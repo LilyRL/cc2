@@ -275,6 +275,8 @@ pub fn lowerProgram(program: *const lib.ast.Program, state: *lib.State) Error!Pr
 
         const init: lib.symbols.StaticInit = switch (attributes.init) {
             .constant => |i| i,
+            // Pending initializers are lowered and evaluated at the end of analysis.
+            .pending => unreachable,
             .tentitive => switch (symbol.ty) {
                 .int => .{ .int = 0 },
                 .long => .{ .long = 0 },
@@ -302,6 +304,72 @@ pub fn lowerProgram(program: *const lib.ast.Program, state: *lib.State) Error!Pr
     return .{
         .declarations = declarations,
     };
+}
+
+pub fn evaluateConstantExpression(
+    expr: *lib.ast.Expr,
+    program: *const lib.ast.Program,
+    state: *lib.State,
+) !lib.Constant {
+    var instructions = Instructions.new(state);
+    defer instructions.list.deinit(state.gpa);
+    defer instructions.deinit();
+
+    const result = try lowerExpr(expr, &instructions, state);
+    try instructions.pushSpan(expr.span);
+    try instructions.ret(result);
+
+    var calls = std.ArrayList(lib.Identifier).empty;
+    defer calls.deinit(state.gpa);
+    for (instructions.list.items) |instruction| {
+        switch (instruction.tag) {
+            .call => |call| {
+                if (!isBuiltinInstantiation(program, call.name)) {
+                    try state.diagnostics.addMessage(.consteval, "function call is not a compile-time constant", instruction.span);
+                    return error.Invalid;
+                }
+                try calls.append(state.gpa, call.name);
+            },
+            else => {},
+        }
+    }
+
+    var environment = eval.Environment.new(state);
+    defer environment.deinit();
+
+    for (calls.items) |name| {
+        if (environment.functions.contains(name)) continue;
+        const function = findFunction(program, name) orelse continue;
+        const lowered = try lowerFunction(function, state) orelse continue;
+        try environment.functions.put(name, lowered);
+    }
+    defer {
+        var iter = environment.functions.valueIterator();
+        while (iter.next()) |function| function.body.deinit(state.gpa);
+    }
+
+    try environment.load(instructions.list.items);
+    return (try environment.runAs(.initializer)) orelse error.Invalid;
+}
+
+fn findFunction(program: *const lib.ast.Program, name: lib.Identifier) ?lib.ast.FunctionDeclaration {
+    for (program.declarations.items) |decl| {
+        switch (decl) {
+            .function => |function| {
+                if (function.name.id == name.id) return function;
+            },
+            .variable => {},
+        }
+    }
+    return null;
+}
+
+fn isBuiltinInstantiation(program: *const lib.ast.Program, name: lib.Identifier) bool {
+    var iter = program.builtin_instantiations.map.valueIterator();
+    while (iter.next()) |entry| {
+        if (entry.func_ident.id == name.id) return true;
+    }
+    return false;
 }
 
 fn lowerFunction(function: lib.ast.FunctionDeclaration, state: *lib.State) Error!?Function {

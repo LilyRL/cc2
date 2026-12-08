@@ -46,6 +46,7 @@ fn renderTackyInspector(state: *app.State) void {
                                 },
                                 .none => zgui.text("init: none", .{}),
                                 .tentitive => zgui.text("init: tentitively 0", .{}),
+                                .pending => zgui.text("init: pending evaluation", .{}),
                             }
                         },
                     }

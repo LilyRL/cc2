@@ -70,8 +70,11 @@ fn checkGlobalVariableDeclaration(decl: *const ast.VariableDeclaration, state: S
         }
 
         if (old_decl.attributes.initialValue()) |old_init| {
-            if (old_init == .constant) {
-                if (initial_value == .constant) {
+            const old_has_init = old_init == .constant or old_init == .pending;
+            const new_has_init = initial_value == .constant or initial_value == .pending;
+
+            if (old_has_init) {
+                if (new_has_init) {
                     try state.diagnostics.add(.{
                         .stage = .typecheck,
                         .message = "variable redeclared with an initializer",
@@ -81,7 +84,7 @@ fn checkGlobalVariableDeclaration(decl: *const ast.VariableDeclaration, state: S
                 } else {
                     initial_value = old_init;
                 }
-            } else if (initial_value != .constant and old_init == .tentitive) {
+            } else if (!new_has_init and old_init == .tentitive) {
                 initial_value = .tentitive;
             }
         }
@@ -98,6 +101,8 @@ fn checkGlobalVariableDeclaration(decl: *const ast.VariableDeclaration, state: S
 }
 
 fn checkLocalVariableDeclaration(decl: *ast.VariableDeclaration, state: State) Error!void {
+    var init_checked = false;
+
     if (decl.storage_class == .@"extern") {
         if (decl.init != null) {
             try state.diagnostics.addMessage(.analysis, "initializer on local extern variable declaration", decl.span);
@@ -121,6 +126,8 @@ fn checkLocalVariableDeclaration(decl: *ast.VariableDeclaration, state: State) E
         }
     } else if (decl.storage_class == .static) {
         const initial_value = try resolveInit(decl, state, .local);
+        // resolveInit already type checked the initializer.
+        init_checked = decl.init != null;
         try state.symbols.put(decl.name, .{
             .attributes = .{ .static = .{ .init = initial_value, .global = false } },
             .ty = decl.ty,
@@ -134,20 +141,18 @@ fn checkLocalVariableDeclaration(decl: *ast.VariableDeclaration, state: State) E
         });
     }
 
-    if (decl.init) |init| {
-        try checkExpr(init, state);
-        try convertTo(init, decl.ty, state.arena);
+    if (!init_checked) {
+        if (decl.init) |init| {
+            try checkExpr(init, state);
+            try convertTo(init, decl.ty, state.arena);
+        }
     }
 }
 
 fn resolveInit(decl: *const ast.VariableDeclaration, state: State, scope: lib.symbols.Scope) Error!lib.symbols.InitialValue {
     if (decl.init) |expr| {
-        _ = state;
-        _ = expr;
-        @panic("todo");
-        // const constant = try lib.analysis.eval(expr, state.diagnostics);
-        // const const_ty = decl.ty.toConstantType();
-        // return lib.symbols.InitialValue{ .constant = .fromConstant(.cast(constant, const_ty)) };
+        try checkExpr(expr, state);
+        return .{ .pending = expr };
     } else if (scope == .global and decl.storage_class == .@"extern") {
         return .none;
     } else {

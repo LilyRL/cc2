@@ -3,6 +3,7 @@ const std = @import("std");
 
 const declarations = @import("declarations.zig");
 const types = @import("types.zig");
+const initializers = @import("initializers.zig");
 const switch_cases = @import("switch.zig");
 
 pub const resolveAllIdentifiers = declarations.resolveAllIdentifiers;
@@ -25,8 +26,8 @@ pub const stages = [_]Stage{
     .{ .name = "rename labels", .run = renameAllLabels },
     .{ .name = "check if gotos point somewhere valid", .run = checkIfAllGotosPointSomewhereValid },
     .{ .name = "collect switch cases", .run = switch_cases.collectAllSwitchCases },
-    // this unfortunately changes behaviour, fails test round_trip_casts
-    // .{ .name = "remove redundant casts", .run = removeRedundantCasts },
+    // must be last
+    .{ .name = "evaluate pending initializers", .run = initializers.evaluatePendingInitializers },
 };
 
 pub fn runAnalysis(program: *lib.ast.Program, state: *lib.State) Error!void {
@@ -54,6 +55,15 @@ pub fn processProgramStmt(T: type, program: *lib.ast.Program, state: T, f: *cons
 }
 
 pub fn processProgramExpr(T: type, program: *lib.ast.Program, state: T, f: *const fn (*lib.ast.Expr, T) Error!T) Error!void {
+    for (program.declarations.items) |decl| {
+        switch (decl) {
+            .variable => |v| {
+                if (v.init) |init| try processExpr(T, init, state, f);
+            },
+            .function => {},
+        }
+    }
+
     var functions = program.functionIter();
     while (functions.next()) |func| {
         if (func.body) |body| {
@@ -425,38 +435,4 @@ pub fn checkForInvalidLValues(program: *lib.ast.Program, compiler_state: *lib.St
         }
     };
     return processProgramExpr(Checker, program, .{ .diagnostics = &compiler_state.diagnostics }, Checker.run);
-}
-
-// i may be wrong but i think we are always fine to remove a nested cast.
-pub fn removeRedundantCasts(program: *lib.ast.Program, _: *lib.State) Error!void {
-    const Checker = struct {
-        fn removeNested(expr: *lib.ast.Expr, _: void) Error!void {
-            switch (expr.tag) {
-                .cast => |*outer_cast| {
-                    switch (outer_cast.expr.tag) {
-                        .cast => |inner_cast| {
-                            const inner_expr = inner_cast.expr;
-                            outer_cast.expr = inner_expr;
-                        },
-                        else => {},
-                    }
-                },
-                else => {},
-            }
-        }
-
-        fn removeRedundant(expr: *lib.ast.Expr, _: void) Error!void {
-            switch (expr.tag) {
-                .cast => |cast| {
-                    if (cast.target_type.eql(cast.expr.ty)) {
-                        expr.* = cast.expr.*;
-                    }
-                },
-                else => {},
-            }
-        }
-    };
-
-    try processProgramExpr(void, program, {}, Checker.removeNested);
-    try processProgramExpr(void, program, {}, Checker.removeRedundant);
 }

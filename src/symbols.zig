@@ -54,6 +54,7 @@ pub const SymbolAttributes = union(enum) {
 };
 
 pub const InitialValue = union(enum) {
+    pending: *lib.ast.Expr,
     constant: StaticInit,
     tentitive,
     none,

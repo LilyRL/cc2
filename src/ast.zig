@@ -38,6 +38,10 @@ pub const Program = struct {
             .remaining = self.declarations.items,
         };
     }
+
+    pub fn deinit(self: *Program, allocator: *std.mem.Allocator) void {
+        self.declarations.deinit(allocator);
+    }
 };
 
 pub const IncDec = enum { increment, decrement };

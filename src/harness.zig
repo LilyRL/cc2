@@ -29,19 +29,20 @@ pub fn run(
     var preprocessed = try attempt("preprocess tokens", &state, stderr, state.preprocessTokens(tokens.items));
     defer preprocessed.deinit(gpa);
 
-    var program = try attempt("parse file", &state, stderr, state.parse(preprocessed.items));
+    var ast = try attempt("parse file", &state, stderr, state.parse(preprocessed.items));
     if (args.parse_only) {
-        try attempt("format AST", &state, stderr, formatter.formatProgram(&program, stdout));
+        try attempt("format AST", &state, stderr, formatter.formatProgram(&ast, stdout));
         return;
     }
+    defer ast.deinit();
 
-    try attempt("analyze program", &state, stderr, lib.analysis.runAnalysis(&program, &state));
+    try attempt("analyze program", &state, stderr, lib.analysis.runAnalysis(&ast, &state));
     if (args.validate_only) {
-        try attempt("format AST", &state, stderr, formatter.formatProgram(&program, stdout));
+        try attempt("format AST", &state, stderr, formatter.formatProgram(&ast, stdout));
         return;
     }
 
-    var tacky = try attempt("lower to tacky", &state, stderr, state.lowerAst(&program));
+    var tacky = try attempt("lower to tacky", &state, stderr, state.lowerAst(&ast));
     try attempt("apply tacky transformations", &state, stderr, state.applyTackyTransformations(&tacky));
     defer tacky.deinit(gpa);
 

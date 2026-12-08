@@ -3,12 +3,13 @@ const lib = @import("../root.zig");
 const tacky = lib.tacky;
 const Constant = lib.Constant;
 
-const Error = enum { Invalid, OutOfMemory };
+const Error = error{ Invalid, OutOfMemory };
 
 pub const Mode = enum {
     strict,
     simplify,
     emulator,
+    initializer,
 };
 
 pub const Environment = struct {
@@ -30,7 +31,9 @@ pub const Environment = struct {
             .diagnostics = &state.diagnostics,
             .arena = state.arena,
             .identifiers = &state.identifiers,
+            .functions = std.AutoHashMap(lib.Identifier, tacky.Function).init(state.gpa),
             .state = state,
+            .mode = .emulator,
             .i = 0,
             .instructions = &.{},
             .label_map = std.AutoHashMap(lib.Identifier, usize).init(state.gpa),
@@ -39,6 +42,7 @@ pub const Environment = struct {
 
     pub fn deinit(self: *Environment) void {
         self.variables.deinit();
+        self.functions.deinit();
         self.label_map.deinit();
     }
 
@@ -54,19 +58,25 @@ pub const Environment = struct {
 
         for (instructions, 0..) |instruction, i| {
             switch (instruction.tag) {
-                .label => |name| self.label_map.put(name, i),
+                .label => |name| try self.label_map.put(name, i),
                 else => {},
             }
         }
     }
 
     pub fn run(self: *Environment) Error!?Constant {
-        self.mode = .emulator;
+        return self.runAs(.emulator);
+    }
+
+    pub fn runAs(self: *Environment, mode: Mode) Error!?Constant {
+        self.mode = mode;
         while (self.i < self.instructions.len) : (self.i += 1) {
             if (try self.runInstruction(self.instructions[self.i])) |return_value| {
                 return return_value;
             }
         }
+
+        return null;
     }
 
     pub fn evalStrict(self: *Environment) Error!void {
@@ -86,47 +96,49 @@ pub const Environment = struct {
             .binary => |b| try self.evalBinary(b, span),
             .copy => |c| {
                 const dst = assertVariable(c.dst);
-                const src = try getValue(c.src);
+                const src = (try self.getValue(c.src)) orelse return null;
                 try self.variables.put(dst, src);
             },
             .jmp => |to| self.jump(to),
             .jz => |jz| {
-                const cond = try self.getValue(jz.cond);
+                const cond = (try self.getValue(jz.cond)) orelse return null;
                 if (!truthy(cond)) {
                     self.jump(jz.target);
                 }
             },
             .jnz => |jz| {
-                const cond = try self.getValue(jz.cond);
+                const cond = (try self.getValue(jz.cond)) orelse return null;
                 if (truthy(cond)) {
                     self.jump(jz.target);
                 }
             },
             .call => |call| {
-                if (self.mode == .emulator) {
+                if (self.mode == .emulator or self.mode == .initializer) {
                     const func = self.getFunction(call.name);
-                    const inner_environment = Environment.new(self.state);
+                    var inner_environment = Environment.new(self.state);
+                    defer inner_environment.deinit();
                     try inner_environment.load(func.body.items);
 
                     for (call.args, func.params) |arg, param| {
-                        inner_environment.variables.put(param.name, arg);
+                        const arg_value = (try self.getValue(arg)) orelse return null;
+                        try inner_environment.variables.put(param.name, arg_value);
                     }
 
                     const maybe_result = try inner_environment.run();
                     if (maybe_result) |res| {
                         const dst = assertVariable(call.dst);
-                        self.variables.put(dst, res);
+                        try self.variables.put(dst, res);
                     }
                 } else {
-                    self.addDiagnostic("function calls are not supported in this context", instruction.span);
+                    try self.addDiagnostic("function calls are not supported in this context", instruction.span);
                     return Error.Invalid;
                 }
             },
             .sign_extend, .truncate, .zero_extend, .convert => |s| {
-                const src = try self.getValue(s.src);
+                const src = (try self.getValue(s.src)) orelse return null;
                 const dst = assertVariable(s.dst);
                 const output_type = self.state.symbols.get(dst).?.ty;
-                self.variables.put(dst, src.cast(output_type.toConstantType()));
+                try self.variables.put(dst, src.cast(output_type.toConstantType()));
             },
             .label, .comment => {},
         }
@@ -150,8 +162,8 @@ pub const Environment = struct {
         }
     }
 
-    fn evalUnary(self: *Environment, u: tacky.Instruction.Tag.Unary) Error!void {
-        const src = try self.getValue(u.src);
+    fn evalUnary(self: *Environment, u: tacky.Instruction.Unary) Error!void {
+        const src = (try self.getValue(u.src)) orelse return;
         const dst = assertVariable(u.dst);
         const new_value = switch (u.op) {
             .bitwise_not => bitwiseNot(src),
@@ -159,12 +171,12 @@ pub const Environment = struct {
             .not => logicalNot(src),
         };
 
-        self.variables.put(dst, new_value);
+        try self.variables.put(dst, new_value);
     }
 
     fn evalBinary(self: *Environment, b: tacky.Instruction.Binary, span: lib.Span) Error!void {
-        const lhs = try self.getValue(b.lhs);
-        const rhs = try self.getValue(b.rhs);
+        const lhs = (try self.getValue(b.lhs)) orelse return;
+        const rhs = (try self.getValue(b.rhs)) orelse return;
         const dst = assertVariable(b.dst);
         const new_value = switch (b.op) {
             .add => add(lhs, rhs),
@@ -172,7 +184,7 @@ pub const Environment = struct {
             .mul => mul(lhs, rhs),
             .div => div(lhs, rhs) catch |e| {
                 const diagnostic = switch (e) {
-                    error.ByInt => "attempted to compute division by 0",
+                    error.ByZero => "attempted to compute division by 0",
                     error.Overflow => "attempted to compute division with overflow",
                 };
                 try self.addDiagnostic(diagnostic, span);
@@ -180,7 +192,7 @@ pub const Environment = struct {
             },
             .mod => mod(lhs, rhs) catch |e| {
                 const diagnostic = switch (e) {
-                    error.ByInt => "attempted to compute modulus by 0",
+                    error.ByZero => "attempted to compute modulus by 0",
                     error.Overflow => "attempted to compute modulus with overflow",
                 };
                 try self.addDiagnostic(diagnostic, span);
@@ -206,7 +218,7 @@ pub const Environment = struct {
             .gt => gt(lhs, rhs),
             .ge => ge(lhs, rhs),
         };
-        self.variables.put(dst, new_value);
+        try self.variables.put(dst, new_value);
     }
 
     fn getValue(self: *Environment, value: tacky.Value) Error!?Constant {
@@ -219,11 +231,11 @@ pub const Environment = struct {
                     switch (self.mode) {
                         .emulator => analysisError(),
                         .simplify => return null,
-                        .strict => {
+                        .strict, .initializer => {
                             const name_str = self.identifiers.get(name).?;
-                            const msg = self.arena.print("unknown variable {s}", .{name_str});
+                            const msg = try self.arena.print("initializer element is not a compile-time constant ({s})", .{name_str});
                             const span = self.instructions[self.i].span;
-                            self.addDiagnostic(msg, span);
+                            try self.addDiagnostic(msg, span);
                             return Error.Invalid;
                         },
                     }
