@@ -8,7 +8,8 @@ const Span = lib.Span;
 const StorageClass = lib.types.StorageClass;
 
 pub const Program = struct {
-    declarations: []Declaration,
+    declarations: std.ArrayList(Declaration),
+    builtin_instantiations: lib.Builtin.Store,
 
     const FuncIter = struct {
         program: *Program,
@@ -34,7 +35,7 @@ pub const Program = struct {
     pub fn functionIter(self: *Program) FuncIter {
         return .{
             .program = self,
-            .remaining = self.declarations,
+            .remaining = self.declarations.items,
         };
     }
 };
@@ -152,6 +153,7 @@ pub const Expr = struct {
         postfix: Fix,
         conditional: struct { cond: *Expr, if_true: *Expr, if_false: *Expr },
         call: struct { name: Identifier, args: []*Expr },
+        builtin: struct { builtin: lib.Builtin, args: []*Expr },
     };
 };
 
@@ -353,6 +355,16 @@ pub const Formatter = struct {
                 }
                 try writer.writeAll(")");
             },
+            .builtin => |b| {
+                try writer.writeAll("__builtin_");
+                try writer.writeAll(@tagName(b.builtin));
+                try writer.writeAll("(");
+                for (b.args, 0..) |arg, i| {
+                    if (i != 0) try writer.writeAll(", ");
+                    try self.formatExpression(arg, writer);
+                }
+                try writer.writeAll(")");
+            },
         }
     }
 
@@ -525,7 +537,7 @@ pub const Formatter = struct {
     }
 
     pub fn formatProgram(self: *const Self, program: *const Program, writer: *Writer) lib.WriterError!void {
-        for (program.declarations) |decl| {
+        for (program.declarations.items) |decl| {
             try self.formatDeclaration(decl, writer, 0);
             try writer.writeAll("\n");
         }

@@ -74,12 +74,15 @@ const ProgramCloner9000 = struct {
     allocator: std.mem.Allocator,
 
     fn cloneProgram(self: *Self, program: *const ast.Program) std.mem.Allocator.Error!ast.Program {
-        const declarations = try self.allocator.alloc(ast.Declaration, program.declarations.len);
-        for (program.declarations, 0..) |declaration, i| {
-            declarations[i] = try self.cloneDeclaration(declaration);
+        var declarations = std.ArrayList(ast.Declaration).empty;
+        for (program.declarations.items) |declaration| {
+            try declarations.append(self.allocator, try self.cloneDeclaration(declaration));
         }
 
-        return .{ .declarations = declarations };
+        return .{
+            .declarations = declarations,
+            .builtin_instantiations = lib.Builtin.Store.init(self.allocator),
+        };
     }
 
     fn cloneDeclaration(self: *Self, declaration: ast.Declaration) std.mem.Allocator.Error!ast.Declaration {
@@ -257,6 +260,10 @@ const ProgramCloner9000 = struct {
                 .call => |call| .{ .call = .{
                     .name = call.name,
                     .args = try self.cloneExprSlice(call.args),
+                } },
+                .builtin => |builtin| .{ .builtin = .{
+                    .builtin = builtin.builtin,
+                    .args = try self.cloneExprSlice(builtin.args),
                 } },
             },
         };

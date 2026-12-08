@@ -32,6 +32,7 @@ pub const builtins = @import("builtins.zig");
 
 pub const AllocError = std.mem.Allocator.Error;
 pub const WriterError = std.Io.Writer.Error;
+pub const Builtin = builtins.Builtin;
 
 pub const State = struct {
     identifiers: Identifier.Interner,

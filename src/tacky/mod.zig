@@ -251,7 +251,7 @@ pub const Error = lib.AllocError;
 pub fn lowerProgram(program: *const lib.ast.Program, state: *lib.State) Error!Program {
     var declarations = std.ArrayList(TopLevel).empty;
 
-    for (program.declarations) |decl| {
+    for (program.declarations.items) |decl| {
         switch (decl) {
             .function => |f| {
                 const lowered = try lowerFunction(f, state);
@@ -505,6 +505,7 @@ fn lowerExpr(expr: *lib.ast.Expr, instructions: *Instructions, state: *lib.State
 
             return dst;
         },
+        .builtin => unreachable, // removed during analysis
     }
 
     unreachable;

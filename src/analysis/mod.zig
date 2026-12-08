@@ -3,7 +3,6 @@ const std = @import("std");
 
 const declarations = @import("declarations.zig");
 const types = @import("types.zig");
-pub const eval = @import("eval.zig").eval;
 const switch_cases = @import("switch.zig");
 
 pub const resolveAllIdentifiers = declarations.resolveAllIdentifiers;
@@ -18,13 +17,13 @@ pub const Stage = struct {
 };
 
 pub const stages = [_]Stage{
-    .{ .name = "check for invalid lvalues", .run = checkForInvalidLValues },
     .{ .name = "resolve identifiers", .run = declarations.resolveAllIdentifiers },
+    .{ .name = "check types", .run = types.checkAllTypes },
+    .{ .name = "check for invalid lvalues", .run = checkForInvalidLValues },
     .{ .name = "check for nested functions", .run = checkForNestedFunctions },
     .{ .name = "label loops", .run = labelAllLoops },
     .{ .name = "rename labels", .run = renameAllLabels },
     .{ .name = "check if gotos point somewhere valid", .run = checkIfAllGotosPointSomewhereValid },
-    .{ .name = "check types", .run = types.checkAllTypes },
     .{ .name = "collect switch cases", .run = switch_cases.collectAllSwitchCases },
     // this unfortunately changes behaviour, fails test round_trip_casts
     // .{ .name = "remove redundant casts", .run = removeRedundantCasts },
@@ -145,9 +144,8 @@ fn processExpr(T: type, expr: *lib.ast.Expr, state: T, f: *const fn (*lib.ast.Ex
             try processExpr(T, c.if_true, new_state, f);
             try processExpr(T, c.if_false, new_state, f);
         },
-        .call => |c| {
-            for (c.args) |arg| try processExpr(T, arg, new_state, f);
-        },
+        .call => |c| for (c.args) |arg| try processExpr(T, arg, new_state, f),
+        .builtin => |b| for (b.args) |arg| try processExpr(T, arg, new_state, f),
     }
 }
 

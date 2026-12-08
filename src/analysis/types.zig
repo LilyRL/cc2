@@ -9,6 +9,8 @@ const State = struct {
     symbols: *lib.Symbols,
     gpa: std.mem.Allocator,
     arena: std.mem.Allocator,
+    compiler_state: *lib.State,
+    program: *ast.Program,
 };
 
 pub fn checkAllTypes(program: *ast.Program, compiler_state: *lib.State) Error!void {
@@ -17,10 +19,14 @@ pub fn checkAllTypes(program: *ast.Program, compiler_state: *lib.State) Error!vo
         .symbols = &compiler_state.symbols,
         .gpa = compiler_state.gpa,
         .arena = compiler_state.arena,
+        .compiler_state = compiler_state,
+        .program = program,
     };
 
-    for (program.declarations) |decl| {
-        switch (decl) {
+    // we use a while here, because we may be adding more declarations to the program from builtin expansion, and we want those to also be typechecked
+    var i: usize = 0;
+    while (i < program.declarations.items.len) : (i += 1) {
+        switch (program.declarations.items[i]) {
             .variable => |*v| try checkGlobalVariableDeclaration(v, check_state),
             .function => |*f| try checkFunctionDeclaration(f, check_state),
         }
@@ -136,9 +142,12 @@ fn checkLocalVariableDeclaration(decl: *ast.VariableDeclaration, state: State) E
 
 fn resolveInit(decl: *const ast.VariableDeclaration, state: State, scope: lib.symbols.Scope) Error!lib.symbols.InitialValue {
     if (decl.init) |expr| {
-        const constant = try lib.analysis.eval(expr, state.diagnostics);
-        const const_ty = decl.ty.toConstantType();
-        return lib.symbols.InitialValue{ .constant = .fromConstant(.cast(constant, const_ty)) };
+        _ = state;
+        _ = expr;
+        @panic("todo");
+        // const constant = try lib.analysis.eval(expr, state.diagnostics);
+        // const const_ty = decl.ty.toConstantType();
+        // return lib.symbols.InitialValue{ .constant = .fromConstant(.cast(constant, const_ty)) };
     } else if (scope == .global and decl.storage_class == .@"extern") {
         return .none;
     } else {
@@ -431,10 +440,31 @@ fn checkExpr(expr: *ast.Expr, state: State) Error!void {
                 },
             }
         },
+        .builtin => |b| {
+            for (b.args) |arg| try checkExpr(arg, state);
+
+            // since builtins are only expanded here, they are not subject to any analysis that happens before typechecking,
+            // but the identifiers in builtins are already random, so should be fine
+            const expansion = try b.builtin.expand(
+                b.args,
+                expr.span,
+                state.compiler_state,
+                state.program,
+            );
+
+            expr.* = .{
+                .span = expr.span,
+                .tag = .{ .call = .{
+                    .name = expansion.func_ident,
+                    .args = b.args,
+                } },
+                .ty = expansion.return_type,
+            };
+        },
     }
 }
 
-// this function is pretty confusing, but it just wraps an expression in a cast, if nessecary
+// this function is pretty confusing, but it just wraps an expression in a cast, if nessecary.
 // i managed to make it less confusing than the old rust version though, so hooray for me
 fn convertTo(expr: *ast.Expr, ty: lib.Type, arena: std.mem.Allocator) Error!void {
     if (expr.ty.eql(ty)) return;

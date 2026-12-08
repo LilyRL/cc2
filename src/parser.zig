@@ -42,14 +42,14 @@ const Parser = struct {
 
     fn run(self: *Self) Error!ast.Program {
         var declarations = std.ArrayList(ast.Declaration).empty;
-        defer declarations.deinit(self.gpa);
         while (self.peek() != null) {
             const decl = try self.parseDeclaration();
-            try declarations.append(self.gpa, decl);
+            try declarations.append(self.arena, decl);
         }
 
         return ast.Program{
-            .declarations = try self.copyToArena(ast.Declaration, declarations),
+            .declarations = declarations,
+            .builtin_instantiations = lib.Builtin.Store.init(self.gpa),
         };
     }
 
@@ -374,7 +374,13 @@ const Parser = struct {
                         const args = try self.parseArguementList();
                         try self.consume(.close_paren);
                         const span = next_token.span.join(self.prev().span);
-                        break :blk try self.newExpr(.{ .call = .{ .args = args, .name = i } }, span);
+
+                        const name_str = self.identifiers.get(i).?;
+                        if (lib.Builtin.fromStr(name_str)) |builtin| {
+                            break :blk try self.newExpr(.{ .builtin = .{ .builtin = builtin, .args = args } }, span);
+                        } else {
+                            break :blk try self.newExpr(.{ .call = .{ .args = args, .name = i } }, span);
+                        }
                     } else try self.newExpr(.{ .variable = i }, next_token.span);
 
                     return self.postfix(expr);

@@ -4,50 +4,122 @@ const lib = @import("root.zig");
 const Error = error{ OutOfMemory, Invalid };
 
 pub const Builtin = enum(usize) {
-    is_nan = 0,
-    is_inf = 1,
+    pub const Info = BuiltinInfo;
+    pub const Store = Instantiations;
+
+    isnan = 0,
+    isinf = 1,
 
     pub fn fromStr(str: []const u8) ?Builtin {
         return str_to_builtin.get(str);
     }
 
-    const Expansion = struct { return_type: lib.Type, body: lib.ast.Block };
-    pub fn expand(self: Builtin, args: []lib.ast.FunctionParameter, span: lib.Span, state: lib.State) Error!Expansion {
-        const info = infos[@backingInt(self)];
-
+    const Expansion = struct { return_type: lib.Type, func_ident: lib.Identifier };
+    pub fn expand(self: Builtin, args: []*lib.ast.Expr, span: lib.Span, state: *lib.State, program: *lib.ast.Program) Error!Expansion {
         const types = try state.arena.alloc(lib.Type, args.len);
         for (args, types) |arg, *ty| ty.* = arg.ty;
 
-        const validate = ValidateContext{ .span = span, .diagnostics = &state.diagnostics };
-        const ret_type = (try info.is_valid(types, validate)) orelse return Error.Invalid;
+        const key = Instantiations.Key{ .types = types, .builtin = self };
+        if (program.builtin_instantiations.map.get(key)) |entry| {
+            return .{ .return_type = entry.return_type, .func_ident = entry.func_ident };
+        }
+
+        const validate = ValidateContext{
+            .span = span,
+            .diagnostics = &state.diagnostics,
+            .arena = state.arena,
+            .identifiers = &state.identifiers,
+        };
+        const result = try self.info().is_valid(types, validate);
+        const func_ident = try state.identifiers.random(@tagName(self));
+
+        try program.builtin_instantiations.map.put(key, .{
+            .func_ident = func_ident,
+            .return_type = result.ret,
+        });
 
         const expansion = ExpansionContext{ .span = span, .arena = state.arena };
-        const body = try info.body(args, expansion);
+        const body = try self.info().body(result.params, expansion);
 
-        return .{ .return_type = ret_type, .body = body };
+        try program.declarations.append(state.arena, .{ .function = .{
+            .name = func_ident,
+            .params = result.params,
+            .return_type = result.ret,
+            .body = body,
+            .storage_class = .static,
+            .span = span,
+            .name_span = span,
+        } });
+
+        return .{ .return_type = result.ret, .func_ident = func_ident };
+    }
+
+    fn info(self: Builtin) BuiltinInfo {
+        return infos[@backingInt(self)];
     }
 };
 
-pub const BuiltinInfo = struct {
+const Instantiations = struct {
+    pub const Key = struct { types: []lib.Type, builtin: Builtin };
+    pub const Entry = struct {
+        func_ident: lib.Identifier,
+        return_type: lib.Type,
+    };
+
+    const KeyContext = struct {
+        pub fn hash(_: KeyContext, key: Key) u64 {
+            var hasher = std.hash.Wyhash.init(0);
+            const builtin_tag = @backingInt(key.builtin);
+            hasher.update(std.mem.asBytes(&builtin_tag));
+            for (key.types) |ty| {
+                const type_tag = std.meta.activeTag(ty);
+                hasher.update(std.mem.asBytes(&type_tag));
+            }
+            return hasher.final();
+        }
+
+        pub fn eql(_: KeyContext, a: Key, b: Key) bool {
+            if (a.builtin != b.builtin or a.types.len != b.types.len) return false;
+            for (a.types, b.types) |a_ty, b_ty| {
+                if (!a_ty.eql(b_ty)) return false;
+            }
+            return true;
+        }
+    };
+
+    map: std.HashMap(Key, Entry, KeyContext, 80),
+
+    pub fn init(allocator: std.mem.Allocator) Instantiations {
+        return .{ .map = std.HashMap(Key, Entry, KeyContext, 80).init(allocator) };
+    }
+
+    pub fn deinit(self: *Instantiations) void {
+        self.map.deinit();
+    }
+};
+
+const IsValidResult = struct { ret: lib.Type, params: []lib.ast.FunctionParameter };
+
+const BuiltinInfo = struct {
     // return the builtin's return type, if valid
-    is_valid: *const fn ([]lib.Type, ValidateContext) Error!?lib.Type,
+    is_valid: *const fn ([]lib.Type, ValidateContext) Error!IsValidResult,
     body: *const fn ([]lib.ast.FunctionParameter, ExpansionContext) lib.AllocError!lib.ast.Block,
 };
 
 const str_to_builtin: std.StaticStringMap(Builtin) = .initComptime(.{
-    .{ "isnan", .is_nan },
-    .{ "__builtin_isnan", .is_nan },
-    .{ "isinf", .is_inf },
-    .{ "__builtin_isinf", .is_inf },
+    .{ "isnan", .isnan },
+    .{ "__builtin_isnan", .isnan },
+    .{ "isinf", .isinf },
+    .{ "__builtin_isinf", .isinf },
 });
 
-const infos: []BuiltinInfo = .{
-    // is_nan
+const infos: [_]BuiltinInfo = .{
+    // isnan
     BuiltinInfo{
         .is_valid = isnan_valid,
         .body = isnan_body,
     },
-    // is_inf
+    // isinf
     BuiltinInfo{
         .is_valid = isinf_valid,
         .body = isinf_body,
@@ -57,9 +129,23 @@ const infos: []BuiltinInfo = .{
 const ValidateContext = struct {
     span: lib.Span,
     diagnostics: *lib.Diagnostics,
+    arena: std.mem.Allocator,
+    identifiers: *lib.Identifier.Interner,
 
     fn report(self: ValidateContext, str: []const u8) Error!void {
         try self.diagnostics.addMessage(.builtin, str, self.span);
+    }
+
+    fn params(self: ValidateContext, types: []const lib.Type) Error![]lib.ast.FunctionParameter {
+        const owned = try self.arena.alloc(lib.ast.FunctionParameter, types.len);
+        for (types, owned) |ty, *param| {
+            param.* = .{
+                .name = try self.identifiers.random("builtin_arg"),
+                .ty = ty,
+                .span = self.span,
+            };
+        }
+        return owned;
     }
 };
 
@@ -96,12 +182,15 @@ const ExpansionContext = struct {
     }
 };
 
-fn isnan_valid(types: []lib.Type, ctx: ValidateContext) Error!?lib.Type {
+fn isnan_valid(types: []lib.Type, ctx: ValidateContext) Error!IsValidResult {
     if (types.len == 1 and types[0].isFloatingPoint()) {
-        return .int;
+        return .{
+            .ret = .int,
+            .params = try ctx.params(types),
+        };
     } else {
         try ctx.report("builtin isnan requires a single floating point argument");
-        return null;
+        return Error.Invalid;
     }
 }
 
@@ -121,12 +210,15 @@ fn isnan_body(args: []lib.ast.FunctionParameter, ctx: ExpansionContext) lib.Allo
     });
 }
 
-fn isinf_valid(types: []lib.Type, ctx: ValidateContext) Error!?lib.Type {
+fn isinf_valid(types: []lib.Type, ctx: ValidateContext) Error!IsValidResult {
     if (types.len == 1 and types[0].isFloatingPoint()) {
-        return .int;
+        return .{
+            .ret = .int,
+            .params = try ctx.params(types),
+        };
     } else {
         try ctx.report("builtin isinf requires a single floating point argument");
-        return null;
+        return Error.Invalid;
     }
 }
 

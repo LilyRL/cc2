@@ -53,7 +53,7 @@ pub fn resolveAllIdentifiers(program: *ast.Program, state: *lib.State) Error!voi
     };
     defer resolve_state.deinit();
 
-    for (program.declarations) |*decl| {
+    for (program.declarations.items) |*decl| {
         try resolveDeclaration(decl, &resolve_state, .global);
     }
 }
@@ -211,6 +211,7 @@ fn resolveExpression(expr: *ast.Expr, state: *ResolveState) Error!void {
                 try resolveExpression(arg, state);
             }
         },
+        .builtin => |b| for (b.args) |e| try resolveExpression(e, state),
         .cast => |c| {
             try resolveExpression(c.expr, state);
         },
