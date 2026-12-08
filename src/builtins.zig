@@ -113,7 +113,7 @@ const str_to_builtin: std.StaticStringMap(Builtin) = .initComptime(.{
     .{ "__builtin_isinf", .isinf },
 });
 
-const infos: [_]BuiltinInfo = .{
+const infos: [2]BuiltinInfo = .{
     // isnan
     BuiltinInfo{
         .is_valid = isnan_valid,
