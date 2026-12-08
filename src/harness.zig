@@ -30,11 +30,11 @@ pub fn run(
     defer preprocessed.deinit(gpa);
 
     var ast = try attempt("parse file", &state, stderr, state.parse(preprocessed.items));
+    defer ast.deinit();
     if (args.parse_only) {
         try attempt("format AST", &state, stderr, formatter.formatProgram(&ast, stdout));
         return;
     }
-    defer ast.deinit();
 
     try attempt("analyze program", &state, stderr, lib.analysis.runAnalysis(&ast, &state));
     if (args.validate_only) {

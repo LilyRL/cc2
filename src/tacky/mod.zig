@@ -275,7 +275,6 @@ pub fn lowerProgram(program: *const lib.ast.Program, state: *lib.State) Error!Pr
 
         const init: lib.symbols.StaticInit = switch (attributes.init) {
             .constant => |i| i,
-            // Pending initializers are lowered and evaluated at the end of analysis.
             .pending => unreachable,
             .tentitive => switch (symbol.ty) {
                 .int => .{ .int = 0 },

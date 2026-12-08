@@ -39,8 +39,8 @@ pub const Program = struct {
         };
     }
 
-    pub fn deinit(self: *Program, allocator: *std.mem.Allocator) void {
-        self.declarations.deinit(allocator);
+    pub fn deinit(self: *Program) void {
+        self.builtin_instantiations.deinit();
     }
 };
 
