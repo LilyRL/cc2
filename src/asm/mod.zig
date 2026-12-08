@@ -246,6 +246,8 @@ pub const CondCode = enum {
     ae, // unsigned and a >= b
     b, //  unsigned and a < b
     be, // unsigned and a <= b
+    p, // parity
+    np, // not parity
 
     pub fn format(self: CondCode) []const u8 {
         return switch (self) {
@@ -259,6 +261,8 @@ pub const CondCode = enum {
             .ae => "ae",
             .b => "b",
             .be => "be",
+            .p => "p",
+            .np => "np",
         };
     }
 };

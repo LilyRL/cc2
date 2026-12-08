@@ -108,6 +108,27 @@ fn lowerFunction(tacky: lib.tacky.Function, constants: *ConstantMap, state: *lib
     };
 }
 
+const BoolCombine = enum { @"and", @"or" };
+
+fn setFloatBool(
+    out: *Instructions,
+    dst: Operand,
+    base: CondCode,
+    parity: CondCode,
+    combine: BoolCombine,
+    dst_ty: Type,
+) Error!void {
+    try out.mov(.longword, .{ .imm = 0 }, r11);
+    try out.mov(.longword, .{ .imm = 0 }, r12);
+    try out.setCC(base, r11);
+    try out.setCC(parity, r12);
+    try out.binary(.longword, switch (combine) {
+        .@"and" => .bit_and,
+        .@"or" => .bit_or,
+    }, r12, r11);
+    try out.mov(dst_ty, r11, dst);
+}
+
 fn lowerJump(out: *Instructions, condition: lib.tacky.Value, target: lib.Identifier, cc: CondCode) Error!void {
     const ty = out.valueType(condition);
     const operand = try out.lowerValue(condition);
@@ -115,10 +136,27 @@ fn lowerJump(out: *Instructions, condition: lib.tacky.Value, target: lib.Identif
     if (ty.isFloat()) {
         try out.zeroOut(ty, xmm9);
         try out.cmp(ty, operand, xmm9);
-    } else {
-        try out.cmp(ty, .{ .imm = 0 }, operand);
+
+        switch (cc) {
+            // if x == 0 or !parity
+            .eq => {
+                const skip = try out.newLabel("float_jz_skip");
+                try out.jumpCC(.p, skip);
+                try out.jumpCC(.eq, target);
+                try out.label(skip);
+            },
+            // if x != 0 or parity
+            .ne => {
+                try out.jumpCC(.ne, target);
+                try out.jumpCC(.p, target);
+            },
+            else => unreachable,
+        }
+
+        return;
     }
 
+    try out.cmp(ty, .{ .imm = 0 }, operand);
     try out.jumpCC(cc, target);
 }
 
@@ -143,8 +181,13 @@ fn lowerInstruction(tacky: lib.tacky.Instruction, out: *Instructions) Error!void
                 const zero = try out.zero(ty);
 
                 try out.cmp(ty, zero, src);
-                try out.mov(dst_ty, zero, dst);
-                try out.setCC(.eq, dst);
+
+                if (ty.isFloat()) {
+                    try setFloatBool(out, dst, .eq, .np, .@"and", dst_ty);
+                } else {
+                    try out.mov(dst_ty, zero, dst);
+                    try out.setCC(.eq, dst);
+                }
             } else if (u.op == .negate and ty.isFloat()) {
                 const neg_zero = blk: {
                     const c: lib.Constant = switch (ty) {
@@ -202,18 +245,31 @@ fn lowerInstruction(tacky: lib.tacky.Instruction, out: *Instructions) Error!void
                     }
                 },
                 .gt, .lt, .ge, .le, .eq, .ne => {
-                    const cond_code: CondCode = switch (b.op) {
-                        .gt => if (is_signed_int) .gt else .a,
-                        .ge => if (is_signed_int) .ge else .ae,
-                        .lt => if (is_signed_int) .lt else .b,
-                        .le => if (is_signed_int) .le else .be,
-                        .eq => .eq,
-                        .ne => .ne,
-                        else => unreachable,
-                    };
-
                     try out.cmp(ty, rhs, lhs);
-                    try out.setCC(cond_code, dst);
+
+                    if (is_float) {
+                        switch (b.op) {
+                            .gt => try out.setCC(.a, dst),
+                            .ge => try out.setCC(.ae, dst),
+                            .lt => try setFloatBool(out, dst, .b, .np, .@"and", .longword),
+                            .le => try setFloatBool(out, dst, .be, .np, .@"and", .longword),
+                            .eq => try setFloatBool(out, dst, .eq, .np, .@"and", .longword),
+                            .ne => try setFloatBool(out, dst, .ne, .p, .@"or", .longword),
+                            else => unreachable,
+                        }
+                    } else {
+                        const cond_code: CondCode = switch (b.op) {
+                            .gt => if (is_signed_int) .gt else .a,
+                            .ge => if (is_signed_int) .ge else .ae,
+                            .lt => if (is_signed_int) .lt else .b,
+                            .le => if (is_signed_int) .le else .be,
+                            .eq => .eq,
+                            .ne => .ne,
+                            else => unreachable,
+                        };
+
+                        try out.setCC(cond_code, dst);
+                    }
                 },
                 else => {
                     const operator: BinOp = switch (b.op) {

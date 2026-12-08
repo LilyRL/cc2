@@ -2,7 +2,6 @@
 .idea
 *.log
 tmp/
-
 book.pdf
 .zig-cache
 zig-out
