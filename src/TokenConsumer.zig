@@ -47,6 +47,17 @@ pub fn lastSpan(self: *Self) lib.Span {
     return self.tokens[self.i - 1].span;
 }
 
+pub fn currentSpan(self: *Self) lib.Span {
+    if (self.peek()) |curr| return curr.span;
+    return self.eofSpan();
+}
+
+pub fn currentCharSpan(self: *Self) lib.Span {
+    const token = self.peek() orelse self.last() orelse return lib.Span.dummy();
+    const span = token.span;
+    return lib.Span.new(span.end - 1, span.end, span.source);
+}
+
 pub fn peekOrError(self: *Self) Error!Token {
     return self.peek() orelse {
         try self.addDiagnostic("unexpected end of input", self.eofSpan());
@@ -96,7 +107,7 @@ pub fn consume(self: *Self, expected: Token.Tag) Error!void {
             return Error.Invalid;
         }
     } else {
-        try self.addDiagnostic("enexpected end of input", self.lastSpan());
+        try self.addDiagnostic("enexpected end of input", self.currentSpan());
         return Error.Invalid;
     }
 }
@@ -116,7 +127,7 @@ pub fn consumeIdent(self: *Self) Error!Identifier {
     }
 }
 
-fn consumeLiteral(self: *Self) Error!lib.Constant {
+pub fn consumeLiteral(self: *Self) Error!lib.Constant {
     const token = try self.nextOrError();
     switch (token.tag) {
         .literal => |lit| return lit,
@@ -154,6 +165,7 @@ pub fn consumeString(self: *Self) Error![]const u8 {
 }
 
 fn eofSpan(self: *Self) lib.Span {
+    if (self.tokens.len == 0) return lib.Span.dummy();
     const final_span = self.tokens[self.tokens.len - 1].span;
     return lib.Span{
         .source = final_span.source,
@@ -163,6 +175,7 @@ fn eofSpan(self: *Self) lib.Span {
 }
 
 fn bofSpan(self: *Self) lib.Span {
+    if (self.tokens.len == 0) return lib.Span.dummy();
     const first_span = self.tokens[0].span;
     return lib.Span{
         .source = first_span.source,
@@ -173,11 +186,11 @@ fn bofSpan(self: *Self) lib.Span {
 
 fn addExpectedTokenDiagnostic(self: *Self, expected: Token.Tag) Error!void {
     const message = std.fmt.allocPrint(self.arena, "unexpected token, expected: {s}", .{@tagName(expected)}) catch return;
-    const span = self.lastSpan();
+    const span = self.currentSpan();
     try self.addDiagnostic(message, span);
 }
 
-fn addDiagnostic(self: *Self, message: []const u8, span: lib.Span) Error!void {
+pub fn addDiagnostic(self: *Self, message: []const u8, span: lib.Span) Error!void {
     try self.diagnostics.add(.{
         .stage = self.stage,
         .span = span,

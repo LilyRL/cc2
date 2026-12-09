@@ -7,6 +7,7 @@ const ast = lib.ast;
 const Expr = ast.Expr;
 const Stmt = ast.Stmt;
 const Span = lib.Span;
+const TokenConsumer = lib.utils.TokenConsumer;
 const sliceContains = lib.utils.sliceContains;
 
 pub const Error = error{ Invalid, OutOfMemory };
@@ -18,11 +19,9 @@ pub fn parse(tokens: []const Token, state: *lib.State) Error!ast.Program {
 }
 
 const Parser = struct {
-    tokens: []const Token,
-    i: usize,
+    tokens: TokenConsumer,
     arena: std.mem.Allocator,
     gpa: std.mem.Allocator,
-    diagnostics: *lib.Diagnostics,
     identifiers: *lib.Identifier.Interner,
     compiler_state: *lib.State,
 
@@ -30,11 +29,9 @@ const Parser = struct {
 
     fn new(tokens: []const Token, state: *lib.State) Self {
         return Self{
-            .tokens = tokens,
-            .i = 0,
+            .tokens = TokenConsumer.new(tokens, &state.diagnostics, state.arena, .parse),
             .arena = state.arena,
             .gpa = state.gpa,
-            .diagnostics = &state.diagnostics,
             .identifiers = &state.identifiers,
             .compiler_state = state,
         };
@@ -42,7 +39,7 @@ const Parser = struct {
 
     fn run(self: *Self) Error!ast.Program {
         var declarations = std.ArrayList(ast.Declaration).empty;
-        while (self.peek() != null) {
+        while (self.tokens.peek() != null) {
             const decl = try self.parseDeclaration();
             try declarations.append(self.arena, decl);
         }
@@ -54,21 +51,21 @@ const Parser = struct {
     }
 
     fn parseStmt(self: *Self) Error!*Stmt {
-        const start = (try self.peekOrError()).span;
-        if (self.next()) |token| {
+        const start = (try self.tokens.peekOrError()).span;
+        if (self.tokens.next()) |token| {
             switch (token.tag) {
                 .open_brace => {
-                    self.goBack();
+                    self.tokens.goBack();
                     const block = try self.parseBlock();
-                    const span = start.join(self.prev().span);
+                    const span = start.join(self.tokens.prev().span);
                     return self.newStmt(.{ .compound = block }, span);
                 },
                 .ident => {
-                    if (self.peek()) |peeked| {
+                    if (self.tokens.peek()) |peeked| {
                         if (peeked.tag == .colon) {
-                            self.goBack();
-                            const name = try self.consumeIdent();
-                            _ = self.next();
+                            self.tokens.goBack();
+                            const name = try self.tokens.consumeIdent();
+                            _ = self.tokens.next();
                             const body = try self.parseStmt();
                             const span = start.join(body.span);
 
@@ -76,61 +73,61 @@ const Parser = struct {
                         }
                     }
 
-                    self.goBack();
+                    self.tokens.goBack();
                     const expr = try self.parseExpr(0);
-                    try self.consume(.semicolon);
+                    try self.tokens.consume(.semicolon);
                     return self.newStmt(.{ .expr = expr }, expr.span);
                 },
                 .goto => {
-                    const name = try self.consumeIdent();
-                    try self.consume(.semicolon);
-                    const span = start.join(self.prev().span);
+                    const name = try self.tokens.consumeIdent();
+                    try self.tokens.consume(.semicolon);
+                    const span = start.join(self.tokens.prev().span);
                     return self.newStmt(.{ .goto = name }, span);
                 },
                 .@"if" => {
-                    try self.consume(.open_paren);
+                    try self.tokens.consume(.open_paren);
                     const cond = try self.parseExpr(0);
-                    try self.consume(.close_paren);
+                    try self.tokens.consume(.close_paren);
                     const if_true = try self.parseStmt();
 
-                    const if_false = if (self.consumeIfPresent(.@"else"))
+                    const if_false = if (self.tokens.consumeIfPresent(.@"else"))
                         try self.parseStmt()
                     else
                         null;
 
-                    const end = self.prev().span;
+                    const end = self.tokens.prev().span;
                     const span = start.join(end);
                     return self.newStmt(.{ .@"if" = .{ .cond = cond, .if_true = if_true, .if_false = if_false } }, span);
                 },
                 .@"return" => {
-                    if ((try self.peekOrError()).tag == .semicolon) {
-                        try self.addDiagnostic("return without a value is not supported", token.span);
+                    if ((try self.tokens.peekOrError()).tag == .semicolon) {
+                        try self.tokens.addDiagnostic("return without a value is not supported", token.span);
                         return Error.Invalid;
                     }
                     const return_val = try self.parseExpr(0);
-                    try self.consume(.semicolon);
-                    const span = start.join(self.prev().span);
+                    try self.tokens.consume(.semicolon);
+                    const span = start.join(self.tokens.prev().span);
                     return self.newStmt(.{ .@"return" = return_val }, span);
                 },
                 .semicolon => {
                     return self.newStmt(.{ .null = {} }, token.span);
                 },
                 .@"break" => {
-                    try self.consume(.semicolon);
-                    const span = start.join(self.prev().span);
+                    try self.tokens.consume(.semicolon);
+                    const span = start.join(self.tokens.prev().span);
                     return self.newStmt(.{ .@"break" = null }, span);
                 },
                 .@"continue" => {
-                    try self.consume(.semicolon);
-                    const span = start.join(self.prev().span);
+                    try self.tokens.consume(.semicolon);
+                    const span = start.join(self.tokens.prev().span);
                     return self.newStmt(.{ .@"continue" = null }, span);
                 },
                 .@"while" => {
-                    try self.consume(.open_paren);
+                    try self.tokens.consume(.open_paren);
                     const cond = try self.parseExpr(0);
-                    try self.consume(.close_paren);
+                    try self.tokens.consume(.close_paren);
                     const body = try self.parseStmt();
-                    const span = start.join(self.prev().span);
+                    const span = start.join(self.tokens.prev().span);
                     return self.newStmt(.{
                         .@"while" = .{
                             .cond = cond,
@@ -141,13 +138,13 @@ const Parser = struct {
                 },
                 .do => {
                     const body = try self.parseStmt();
-                    try self.consume(.@"while");
-                    try self.consume(.open_paren);
+                    try self.tokens.consume(.@"while");
+                    try self.tokens.consume(.open_paren);
                     const cond = try self.parseExpr(0);
-                    try self.consume(.close_paren);
-                    try self.consume(.semicolon);
+                    try self.tokens.consume(.close_paren);
+                    try self.tokens.consume(.semicolon);
 
-                    const span = start.join(self.prev().span);
+                    const span = start.join(self.tokens.prev().span);
                     return self.newStmt(.{
                         .do_while = .{
                             .cond = cond,
@@ -157,15 +154,15 @@ const Parser = struct {
                     }, span);
                 },
                 .@"for" => {
-                    try self.consume(.open_paren);
+                    try self.tokens.consume(.open_paren);
                     const init = try self.parseForInit();
                     const condition = try self.parseExprOrNothing();
-                    try self.consume(.semicolon);
+                    try self.tokens.consume(.semicolon);
                     const post = try self.parseExprOrNothing();
-                    try self.consume(.close_paren);
+                    try self.tokens.consume(.close_paren);
 
                     const body = try self.parseStmt();
-                    const span = start.join(self.prev().span);
+                    const span = start.join(self.tokens.prev().span);
 
                     return self.newStmt(.{
                         .@"for" = .{
@@ -178,11 +175,11 @@ const Parser = struct {
                     }, span);
                 },
                 .@"switch" => {
-                    try self.consume(.open_paren);
+                    try self.tokens.consume(.open_paren);
                     const value = try self.parseExpr(0);
-                    try self.consume(.close_paren);
+                    try self.tokens.consume(.close_paren);
                     const body = try self.parseStmt();
-                    const span = start.join(self.prev().span);
+                    const span = start.join(self.tokens.prev().span);
 
                     return self.newStmt(.{
                         .@"switch" = .{
@@ -197,9 +194,9 @@ const Parser = struct {
                     }, span);
                 },
                 .case => {
-                    const constant = try self.consumeLiteral();
-                    try self.consume(.colon);
-                    const header_end = self.prev().span;
+                    const constant = try self.tokens.consumeLiteral();
+                    try self.tokens.consume(.colon);
+                    const header_end = self.tokens.prev().span;
                     const stmt = try self.parseStmt();
                     const span = start.join(stmt.span);
 
@@ -213,8 +210,8 @@ const Parser = struct {
                     }, span);
                 },
                 .default => {
-                    try self.consume(.colon);
-                    const header_end = self.prev().span;
+                    try self.tokens.consume(.colon);
+                    const header_end = self.tokens.prev().span;
                     const stmt = try self.parseStmt();
                     const span = start.join(stmt.span);
 
@@ -227,22 +224,22 @@ const Parser = struct {
                     }, span);
                 },
                 else => {
-                    self.goBack();
+                    self.tokens.goBack();
                     const expr = try self.parseExpr(0);
-                    try self.consume(.semicolon);
+                    try self.tokens.consume(.semicolon);
                     return self.newStmt(.{ .expr = expr }, expr.span);
                 },
             }
         } else {
-            try self.addDiagnostic("unexpected end of file, expected statement", self.currentSpan());
+            try self.tokens.addDiagnostic("unexpected end of file, expected statement", self.tokens.currentSpan());
             return Error.Invalid;
         }
     }
 
     fn parseBlock(self: *Self) Error!ast.Block {
-        try self.consume(.open_brace);
+        try self.tokens.consume(.open_brace);
         const statements = try self.parseBlockItems();
-        try self.consume(.close_brace);
+        try self.tokens.consume(.close_brace);
 
         return statements;
     }
@@ -251,7 +248,7 @@ const Parser = struct {
         var items = std.ArrayList(ast.BlockItem).empty;
         defer items.deinit(self.gpa);
 
-        while (self.peek()) |peeked| {
+        while (self.tokens.peek()) |peeked| {
             if (peeked.tag == .close_brace) {
                 break;
             }
@@ -263,7 +260,7 @@ const Parser = struct {
     }
 
     fn parseBlockItem(self: *Self) Error!ast.BlockItem {
-        const peeked = try self.peekOrError();
+        const peeked = try self.tokens.peekOrError();
         if (isSpecifier(peeked.tag)) {
             const decl = try self.parseDeclaration();
             return ast.BlockItem{ .decl = decl };
@@ -274,38 +271,38 @@ const Parser = struct {
     }
 
     fn parseDeclaration(self: *Self) Error!ast.Declaration {
-        const start = (try self.peekOrError()).span;
+        const start = (try self.tokens.peekOrError()).span;
         const meta = try self.consumeTypeAndStorageClass();
-        const name_span = (try self.peekOrError()).span;
-        const name = try self.consumeIdent();
+        const name_span = (try self.tokens.peekOrError()).span;
+        const name = try self.tokens.consumeIdent();
 
-        switch ((try self.peekOrError()).tag) {
+        switch ((try self.tokens.peekOrError()).tag) {
             // variable
             .equal, .semicolon => {
                 var init: ?*Expr = null;
-                if (self.consumeIfPresent(.equal)) {
+                if (self.tokens.consumeIfPresent(.equal)) {
                     init = (try self.parseExpr(0));
                 }
 
-                try self.consume(.semicolon);
-                const span = start.join(self.prev().span);
+                try self.tokens.consume(.semicolon);
+                const span = start.join(self.tokens.prev().span);
 
                 return ast.Declaration{ .variable = .{ .init = init, .name = name, .span = span, .storage_class = meta.storage_class, .ty = meta.ty } };
             },
             // function
             .open_paren => {
-                _ = try self.nextOrError();
+                _ = try self.tokens.nextOrError();
                 const params = try self.parseParamList();
-                try self.consume(.close_paren);
+                try self.tokens.consume(.close_paren);
 
                 var body: ?[]ast.BlockItem = null;
-                if ((try self.peekOrError()).tag == .open_brace) {
+                if ((try self.tokens.peekOrError()).tag == .open_brace) {
                     body = try self.parseBlock();
                 } else {
-                    try self.consume(.semicolon);
+                    try self.tokens.consume(.semicolon);
                 }
 
-                const span = start.join(self.prev().span);
+                const span = start.join(self.tokens.prev().span);
 
                 return ast.Declaration{ .function = .{
                     .name = name,
@@ -318,9 +315,9 @@ const Parser = struct {
                 } };
             },
             else => {
-                const found = try self.peekOrError();
+                const found = try self.tokens.peekOrError();
                 const message = try std.fmt.allocPrint(self.arena, "unexpected token: {s}, expected '=', ';', '('", .{@tagName(found.tag)});
-                try self.addDiagnostic(message, found.span);
+                try self.tokens.addDiagnostic(message, found.span);
                 return Error.Invalid;
             },
         }
@@ -329,11 +326,11 @@ const Parser = struct {
     fn parseExpr(self: *Self, min_precidence: usize) Error!*Expr {
         var lhs = try self.parseAtom();
 
-        while (self.peek()) |peeked| {
+        while (self.tokens.peek()) |peeked| {
             if (peeked.tag == .question_mark and CONDITIONAL_PRECEDENCE > min_precidence) {
-                _ = self.next();
+                _ = self.tokens.next();
                 const mhs = try self.parseExpr(0);
-                try self.consume(.colon);
+                try self.tokens.consume(.colon);
                 const rhs = try self.parseExpr(CONDITIONAL_PRECEDENCE);
                 const span = lhs.span.join(rhs.span);
                 lhs = try self.newExpr(.{ .conditional = .{ .cond = lhs, .if_true = mhs, .if_false = rhs } }, span);
@@ -342,7 +339,7 @@ const Parser = struct {
                     break;
                 }
 
-                _ = try self.nextOrError();
+                _ = try self.tokens.nextOrError();
 
                 if (op.isCompoundAssign()) {
                     const rhs = try self.parseExpr(binopPrecedence(op));
@@ -365,40 +362,42 @@ const Parser = struct {
     }
 
     fn parseAtom(self: *Self) Error!*Expr {
-        const next_token = try self.nextOrError();
+        const next_token = try self.tokens.nextOrError();
         switch (next_token.tag) {
             .ident => |i| {
-                if (self.peek()) |peeked_token| {
-                    const expr = if (peeked_token.tag == .open_paren) blk: {
-                        _ = try self.nextOrError();
+                if (self.tokens.peek()) |peeked_token| {
+                    if (peeked_token.tag == .open_paren) {
+                        _ = try self.tokens.nextOrError();
                         const args = try self.parseArguementList();
-                        try self.consume(.close_paren);
-                        const span = next_token.span.join(self.prev().span);
+                        try self.tokens.consume(.close_paren);
+                        const span = next_token.span.join(self.tokens.prev().span);
 
                         const name_str = self.identifiers.get(i).?;
-                        if (lib.Builtin.fromStr(name_str)) |builtin| {
-                            break :blk try self.newExpr(.{ .builtin = .{ .builtin = builtin, .args = args } }, span);
-                        } else {
-                            break :blk try self.newExpr(.{ .call = .{ .args = args, .name = i } }, span);
-                        }
-                    } else try self.newExpr(.{ .variable = i }, next_token.span);
+                        const expr = if (lib.Builtin.fromStr(name_str)) |builtin|
+                            try self.newExpr(.{ .builtin = .{ .builtin = builtin, .args = args } }, span)
+                        else
+                            try self.newExpr(.{ .call = .{ .args = args, .name = i } }, span);
 
-                    return self.postfix(expr);
+                        return self.postfix(expr);
+                    }
                 }
+
+                const expr = try self.newExpr(.{ .variable = i }, next_token.span);
+                return self.postfix(expr);
             },
             .open_paren => {
                 const open = next_token.span;
 
                 const expr = if (self.isTypeNext()) blk: {
                     const ty = try self.consumeType();
-                    try self.consume(.close_paren);
+                    try self.tokens.consume(.close_paren);
                     const inner_expr = try self.parseAtom();
-                    const close = self.prev().span;
+                    const close = self.tokens.prev().span;
                     break :blk try self.newExpr(.{ .cast = .{ .target_type = ty, .expr = inner_expr } }, open.join(close));
                 } else blk: {
                     const inner_expr = try self.parseExpr(0);
-                    try self.consume(.close_paren);
-                    const close = self.prev().span;
+                    try self.tokens.consume(.close_paren);
+                    const close = self.tokens.prev().span;
                     inner_expr.span = open.join(close);
                     break :blk inner_expr;
                 };
@@ -434,12 +433,12 @@ const Parser = struct {
             .increment => return self.prefixIncDec(.increment),
             .decrement => return self.prefixIncDec(.decrement),
             else => {
-                const span = self.currentSpan();
-                if (self.current()) |found| {
+                const span = self.tokens.currentSpan();
+                if (self.tokens.peek()) |found| {
                     const message = std.fmt.allocPrint(self.arena, "unexpected token: {s}, expected expression", .{@tagName(found.tag)}) catch "unexpected token";
-                    try self.addDiagnostic(message, span);
+                    try self.tokens.addDiagnostic(message, span);
                 } else {
-                    try self.addDiagnostic("unexpected end of file, expected expression", span);
+                    try self.tokens.addDiagnostic("unexpected end of file, expected expression", span);
                 }
 
                 return Error.Invalid;
@@ -450,25 +449,25 @@ const Parser = struct {
     }
 
     fn consumeTypeAndStorageClass(self: *Self) Error!TypeAndStorageClass {
-        const start = self.currentSpan();
+        const start = self.tokens.currentSpan();
         var num_specifiers: usize = 0;
         var specifiers: [MAX_SPECIFIERS_IN_TYPE + 1]Specifier = undefined;
 
-        while (self.peek()) |peeked| {
+        while (self.tokens.peek()) |peeked| {
             const specifier = tokenToSpecifier(peeked.tag) orelse break;
 
             if (num_specifiers >= (MAX_SPECIFIERS_IN_TYPE + 1)) {
-                try self.addDiagnostic("too many specifiers for a type. no valid type has this many specifiers", start.join(peeked.span));
+                try self.tokens.addDiagnostic("too many specifiers for a type. no valid type has this many specifiers", start.join(peeked.span));
                 return Error.Invalid;
             }
 
             specifiers[num_specifiers] = specifier;
             num_specifiers += 1;
 
-            _ = self.next();
+            _ = self.tokens.next();
         }
 
-        const span = start.join(self.currentSpan());
+        const span = start.join(self.tokens.currentSpan());
         return self.parseTypeAndStorageClass(specifiers[0..num_specifiers], span);
     }
 
@@ -491,7 +490,7 @@ const Parser = struct {
                     try storage_classes.append(self.gpa, specifier);
                 },
                 .void => {
-                    try self.addDiagnostic("void type is not supported", span);
+                    try self.tokens.addDiagnostic("void type is not supported", span);
                     return Error.Invalid;
                 },
             }
@@ -500,7 +499,7 @@ const Parser = struct {
         const ty = try self.parseTypeList(types.items, span);
 
         if (storage_classes.items.len > 1) {
-            try self.addDiagnostic("multiple storage class specifiers are not allowed", span);
+            try self.tokens.addDiagnostic("multiple storage class specifiers are not allowed", span);
             return Error.Invalid;
         }
 
@@ -520,14 +519,14 @@ const Parser = struct {
     }
 
     fn prefixIncDec(self: *Self, op: ast.IncDec) Error!*Expr {
-        const start = self.currentSpan();
+        const start = self.tokens.currentSpan();
         const expr = try self.parseAtom();
         const span = start.join(expr.span);
         return self.newExpr(.{ .prefix = .{ .op = op, .target = expr } }, span);
     }
 
     fn unary(self: *Self, operator: ast.UnaryOperator) Error!*Expr {
-        const start = self.currentSpan();
+        const start = self.tokens.currentSpan();
         const expr = try self.parseAtom();
         const span = start.join(expr.span);
         return self.newExpr(.{ .unary = .{ .op = operator, .expr = expr } }, span);
@@ -536,14 +535,14 @@ const Parser = struct {
     fn postfix(self: *Self, expr: *Expr) Error!*Expr {
         var new_expr = expr;
 
-        while (self.peek()) |tok| {
+        while (self.tokens.peek()) |tok| {
             const op = switch (tok.tag) {
                 .increment => ast.IncDec.increment,
                 .decrement => ast.IncDec.decrement,
                 else => break,
             };
 
-            _ = self.next();
+            _ = self.tokens.next();
 
             const span = expr.span.join(tok.span);
             new_expr = try self.newExpr(.{ .postfix = .{ .op = op, .target = new_expr } }, span);
@@ -553,45 +552,45 @@ const Parser = struct {
     }
 
     fn parseExprOrNothing(self: *Self) Error!?*Expr {
-        if (self.peek()) |peeked| {
+        if (self.tokens.peek()) |peeked| {
             switch (peeked.tag) {
                 .semicolon, .close_paren => return null,
                 else => return self.parseExpr(0),
             }
         } else {
-            try self.addDiagnostic("unexpected end of file", self.currentSpan());
+            try self.tokens.addDiagnostic("unexpected end of file", self.tokens.currentSpan());
             return Error.Invalid;
         }
     }
 
     fn parseParamList(self: *Self) Error![]ast.FunctionParameter {
-        if ((try self.peekOrError()).tag == .void) {
-            _ = self.next();
+        if ((try self.tokens.peekOrError()).tag == .void) {
+            _ = self.tokens.next();
             return &[0]ast.FunctionParameter{};
         } else {
             var params = std.ArrayList(ast.FunctionParameter).empty;
             defer params.deinit(self.gpa);
 
             var i: usize = 0;
-            while (self.peek()) |peeked| {
+            while (self.tokens.peek()) |peeked| {
                 if (peeked.tag == .close_paren) {
                     break;
                 }
 
                 if (i != 0) {
-                    try self.consume(.comma);
+                    try self.tokens.consume(.comma);
                 }
 
                 const ty = try self.consumeType();
-                const name = try self.consumeIdent();
-                const span = peeked.span.join(self.currentSpan());
+                const name = try self.tokens.consumeIdent();
+                const span = peeked.span.join(self.tokens.currentSpan());
                 try params.append(self.gpa, .{ .span = span, .name = name, .ty = ty });
 
                 i += 1;
             }
 
             if (i == 0) {
-                try self.addDiagnostic("expected at least one parameter, or void", self.currentSpan());
+                try self.tokens.addDiagnostic("expected at least one parameter, or void", self.tokens.currentSpan());
                 return Error.Invalid;
             }
 
@@ -600,7 +599,7 @@ const Parser = struct {
     }
 
     fn parseArguementList(self: *Self) Error![]*Expr {
-        if (self.peek()) |t| {
+        if (self.tokens.peek()) |t| {
             if (t.tag == .close_paren) {
                 return &[0]*Expr{};
             }
@@ -612,12 +611,12 @@ const Parser = struct {
         const first_expr = try self.parseExpr(0);
         try args.append(self.gpa, first_expr);
 
-        while (self.peek()) |tok| {
+        while (self.tokens.peek()) |tok| {
             if (tok.tag == .close_paren) {
                 break;
             }
 
-            try self.consume(.comma);
+            try self.tokens.consume(.comma);
             const expr = try self.parseExpr(0);
             try args.append(self.gpa, expr);
         }
@@ -631,16 +630,16 @@ const Parser = struct {
         switch (decl) {
             .variable => |v| return v,
             .function => |f| {
-                try self.addDiagnostic("expected variable declaration, found function declaration", f.span);
+                try self.tokens.addDiagnostic("expected variable declaration, found function declaration", f.span);
                 return Error.Invalid;
             },
         }
     }
 
     fn parseForInit(self: *Self) Error!ast.ForInit {
-        if (self.peek()) |peeked| {
+        if (self.tokens.peek()) |peeked| {
             if (peeked.tag == .semicolon) {
-                _ = self.next().?;
+                _ = self.tokens.next().?;
                 return .none;
             }
 
@@ -648,34 +647,19 @@ const Parser = struct {
                 const decl = try self.parseVariableDeclaration();
 
                 if (decl.storage_class != .none) {
-                    try self.addDiagnostic("variable declared in for loop header cannot have storage class", decl.span);
+                    try self.tokens.addDiagnostic("variable declared in for loop header cannot have storage class", decl.span);
                     return Error.Invalid;
                 }
 
                 return .{ .decl = decl };
             } else {
                 const expr = try self.parseExpr(0);
-                try self.consume(.semicolon);
+                try self.tokens.consume(.semicolon);
                 return .{ .expr = expr };
             }
         } else {
-            try self.addDiagnostic("unexpected end of file, expected for loop initializer", self.currentSpan());
+            try self.tokens.addDiagnostic("unexpected end of file, expected for loop initializer", self.tokens.currentSpan());
             return Error.Invalid;
-        }
-    }
-
-    fn consumeLiteral(self: *Self) Error!lib.Constant {
-        const token = try self.nextOrError();
-        switch (token.tag) {
-            .literal => |lit| return lit,
-            .inf_double => return .{ .double = std.math.inf(f64) },
-            .inf_float => return .{ .float = std.math.inf(f32) },
-            .nan_double => return .{ .double = std.math.nan(f64) },
-            .nan_float => return .{ .float = std.math.nan(f32) },
-            else => {
-                try self.addDiagnostic("unexpected token, expected constant", token.span);
-                return Error.Invalid;
-            },
         }
     }
 
@@ -719,129 +703,43 @@ const Parser = struct {
         return self.newExpr(.{ .assignment = .{ .target = target, .value = binary_expr } }, span);
     }
 
-    fn current(self: *Self) ?Token {
-        if (self.i >= self.tokens.len) return null;
-        return self.tokens[self.i];
-    }
-
-    fn next(self: *Self) ?Token {
-        const token = self.current() orelse return null;
-        self.i += 1;
-        return token;
-    }
-
-    fn goBack(self: *Self) void {
-        if (self.i > 0) {
-            self.i -= 1;
-        }
-    }
-
-    fn nextOrError(self: *Self) Error!Token {
-        const token = self.current() orelse {
-            try self.addDiagnostic("unexpected end of file", self.currentSpan());
-            return Error.Invalid;
-        };
-        self.i += 1;
-        return token;
-    }
-
-    fn prev(self: *Self) Token {
-        return self.tokens[self.i - 1];
-    }
-
-    fn peek(self: *Self) ?Token {
-        return self.current();
-    }
-
-    fn peekOrError(self: *Self) Error!Token {
-        return self.current() orelse {
-            try self.addDiagnostic("unexpected end of file", self.currentSpan());
-            return Error.Invalid;
-        };
-    }
-
-    fn doublePeek(self: *Self) ?Token {
-        if (self.i + 1 >= self.tokens.len) return null;
-        return self.tokens[self.i + 1];
-    }
-
-    fn consumeIfPresent(self: *Self, tag: Token.Tag) bool {
-        if (self.peek()) |peeked| {
-            if (std.meta.activeTag(peeked.tag) == std.meta.activeTag(tag)) {
-                _ = self.next();
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    fn consume(self: *Self, expected: Token.Tag) Error!void {
-        if (self.peek()) |peeked| {
-            if (std.meta.activeTag(peeked.tag) == std.meta.activeTag(expected)) {
-                _ = self.next();
-            } else {
-                try self.addExpectedTokenDiagnostic(expected);
-                return Error.Invalid;
-            }
-        } else {
-            try self.addDiagnostic("enexpected end of file", self.currentSpan());
-            return Error.Invalid;
-        }
-    }
-
     fn consumeType(self: *Self) Error!lib.types.Type {
-        const start = self.currentSpan();
+        const start = self.tokens.currentSpan();
         var num_specifiers: usize = 0;
         var specifiers: [MAX_SPECIFIERS_IN_TYPE]Specifier = undefined;
 
-        while (self.peek()) |peeked| {
+        while (self.tokens.peek()) |peeked| {
             const specifier = tokenToSpecifier(peeked.tag) orelse break;
 
             if (specifier == .static or specifier == .@"extern") {
-                try self.addDiagnostic("storage class specifiers are not supported here", start.join(peeked.span));
+                try self.tokens.addDiagnostic("storage class specifiers are not supported here", start.join(peeked.span));
                 return Error.Invalid;
             }
 
             if (num_specifiers >= MAX_SPECIFIERS_IN_TYPE) {
-                try self.addDiagnostic("too many specifiers for a type. no valid type has this many specifiers", start.join(self.currentSpan()));
+                try self.tokens.addDiagnostic("too many specifiers for a type. no valid type has this many specifiers", start.join(self.tokens.currentSpan()));
                 return Error.Invalid;
             }
 
             specifiers[num_specifiers] = specifier;
             num_specifiers += 1;
 
-            _ = self.next();
+            _ = self.tokens.next();
         }
 
-        const span = start.join(self.currentSpan());
+        const span = start.join(self.tokens.currentSpan());
         return self.parseTypeList(specifiers[0..num_specifiers], span);
-    }
-
-    fn consumeIdent(self: *Self) Error!Identifier {
-        const token = try self.peekOrError();
-        switch (token.tag) {
-            .ident => |ident| {
-                _ = self.next();
-                return ident;
-            },
-            else => {
-                // SAFETY: the value of the identifier is never read
-                try self.addExpectedTokenDiagnostic(.{ .ident = undefined });
-                return Error.Invalid;
-            },
-        }
     }
 
     // types list must not include storage classes
     fn parseTypeList(self: *Self, types: []Specifier, span: Span) Error!lib.types.Type {
         if (types.len > MAX_SPECIFIERS_IN_TYPE) {
-            try self.addDiagnostic("too many types for a type. no valid type has this many types", span);
+            try self.tokens.addDiagnostic("too many types for a type. no valid type has this many types", span);
             return Error.Invalid;
         }
 
         if (types.len == 0) {
-            try self.addDiagnostic("expected type", self.currentCharSpan());
+            try self.tokens.addDiagnostic("expected type", self.tokens.currentCharSpan());
             return Error.Invalid;
         }
 
@@ -853,26 +751,26 @@ const Parser = struct {
                 .float => return .float,
                 .double => return .double,
                 .void => {
-                    try self.addDiagnostic("void type is not supported", span);
+                    try self.tokens.addDiagnostic("void type is not supported", span);
                     return Error.Invalid;
                 },
                 .static, .@"extern" => unreachable,
             }
         } else {
             if (lib.utils.bruteForceDuplicateCheck(Specifier, types)) {
-                try self.addDiagnostic("duplicate type specifier", span);
+                try self.tokens.addDiagnostic("duplicate type specifier", span);
                 return Error.Invalid;
             }
 
             if (types[0] == types[1]) {
-                try self.addDiagnostic("duplicate type specifier", span);
+                try self.tokens.addDiagnostic("duplicate type specifier", span);
                 return Error.Invalid;
             }
 
             for (types) |s| {
                 switch (s) {
                     .float, .double => {
-                        try self.addDiagnostic("float and double cannot be combined with other type types", span);
+                        try self.tokens.addDiagnostic("float and double cannot be combined with other type types", span);
                         return Error.Invalid;
                     },
                     else => {},
@@ -882,7 +780,7 @@ const Parser = struct {
             if (sliceContains(Specifier, types, .unsigned) and
                 sliceContains(Specifier, types, .signed))
             {
-                try self.addDiagnostic("signed and unsigned cannot be combined", span);
+                try self.tokens.addDiagnostic("signed and unsigned cannot be combined", span);
                 return Error.Invalid;
             }
 
@@ -900,32 +798,8 @@ const Parser = struct {
         }
     }
 
-    fn currentSpan(self: *Self) lib.Span {
-        if (self.current()) |curr| {
-            return curr.span;
-        } else {
-            return self.currentCharSpan();
-        }
-    }
-
-    fn currentCharSpan(self: *Self) lib.Span {
-        const token = self.current() orelse self.prev();
-        const span = token.span;
-        return lib.Span.new(span.end - 1, span.end, span.source);
-    }
-
-    fn addExpectedTokenDiagnostic(self: *Self, expected: Token.Tag) Error!void {
-        const message = try self.arena.print("unexpected token, expected: {s}", .{@tagName(expected)});
-        const span = self.currentSpan();
-        try self.addDiagnostic(message, span);
-    }
-
-    fn addDiagnostic(self: *Self, message: []const u8, span: Span) Error!void {
-        try self.diagnostics.addMessage(.parse, message, span);
-    }
-
     fn isTypeNext(self: *Self) bool {
-        if (self.peek()) |peeked| {
+        if (self.tokens.peek()) |peeked| {
             return isSpecifier(peeked.tag);
         }
         return false;
