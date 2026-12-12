@@ -11,7 +11,10 @@ Currently implemented (up to chapter 13):
 - [X] IR
 - [X] Assembly generation and fixups
 - [ ] Debugger
-- [X] Rewritten test harness
+- [ ] Rewritten test harness
+    - [X] Multithreading
+    - [ ] Fuzz testing
+    - [ ] Additional tests for extra features like preprocessor and builtin functions
 
 If you're wondering where cc1 is, it's [here](https://github.com/LilyRL/my-c-compiler).
 
