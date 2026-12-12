@@ -13,30 +13,28 @@ pub const Mode = enum {
 };
 
 pub const Environment = struct {
-    variables: std.AutoHashMap(lib.Identifier, Constant),
+    variables: lib.Identifier.HashMap(Constant),
     diagnostics: *lib.Diagnostics,
     arena: std.mem.Allocator,
-    identifiers: *lib.Identifier.Interner,
-    functions: std.AutoHashMap(lib.Identifier, tacky.Function),
+    functions: lib.Identifier.HashMap(tacky.Function),
     state: *lib.State,
 
     mode: Mode,
     i: usize,
     instructions: []const tacky.Instruction,
-    label_map: std.AutoHashMap(lib.Identifier, usize),
+    label_map: lib.Identifier.HashMap(usize),
 
     pub fn new(state: *lib.State) Environment {
         return .{
-            .variables = std.AutoHashMap(lib.Identifier, Constant).init(state.gpa),
+            .variables = lib.Identifier.HashMap(Constant).init(state.gpa),
             .diagnostics = &state.diagnostics,
             .arena = state.arena,
-            .identifiers = &state.identifiers,
-            .functions = std.AutoHashMap(lib.Identifier, tacky.Function).init(state.gpa),
+            .functions = lib.Identifier.HashMap(tacky.Function).init(state.gpa),
             .state = state,
             .mode = .emulator,
             .i = 0,
             .instructions = &.{},
-            .label_map = std.AutoHashMap(lib.Identifier, usize).init(state.gpa),
+            .label_map = lib.Identifier.HashMap(usize).init(state.gpa),
         };
     }
 
@@ -232,7 +230,7 @@ pub const Environment = struct {
                         .emulator => analysisError(),
                         .simplify => return null,
                         .strict, .initializer => {
-                            const name_str = self.identifiers.get(name).?;
+                            const name_str = name.str;
                             const msg = try self.arena.print("initializer element is not a compile-time constant ({s})", .{name_str});
                             const span = self.instructions[self.i].span;
                             try self.addDiagnostic(msg, span);

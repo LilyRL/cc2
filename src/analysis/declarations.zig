@@ -1,11 +1,10 @@
-const std = @import("std");
 const lib = @import("../root.zig");
 const ast = lib.ast;
 const Error = lib.AllocError;
 
 const Identifier = lib.Identifier;
 const Scope = lib.symbols.Scope;
-const IdentifierMap = std.AutoHashMap(Identifier, ScopedIdentifier);
+const IdentifierMap = Identifier.HashMap(ScopedIdentifier);
 
 const ScopedIdentifier = struct {
     resolved_name: Identifier,
@@ -254,7 +253,7 @@ fn resolveVarLikeIdentifier(name: *Identifier, init: ?*ast.Expr, span: lib.Span,
         }
     }
 
-    const unique_name = try state.interner.makeUnique(name.*);
+    const unique_name = try state.interner.random(name.str);
     try state.scope.put(name.*, .{
         .resolved_name = unique_name,
         .from_this_scope = true,
@@ -304,7 +303,7 @@ fn resolveVariableDeclaration(decl: *ast.VariableDeclaration, state: *ResolveSta
                 .declared_at = decl.span,
             });
         } else {
-            const new_name = try state.interner.makeUnique(decl.name);
+            const new_name = try state.interner.random(decl.name.str);
             try state.scope.put(decl.name, .{
                 .resolved_name = new_name,
                 .from_this_scope = true,

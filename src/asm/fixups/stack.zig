@@ -1,10 +1,9 @@
 const lib = @import("../../root.zig");
-const std = @import("std");
 const assembly = lib.assembly;
 
 pub fn replacePseudoregisters(function: *assembly.Function, state: *lib.State) assembly.Error!void {
     var bytes_allocated: usize = 0;
-    var map = std.AutoHashMap(lib.Identifier, i32).init(state.gpa);
+    var map = lib.Identifier.HashMap(i32).init(state.gpa);
     defer map.deinit();
 
     // zig oh zig why is there no easier way to do this... it's not quite so bad in rust
@@ -49,7 +48,7 @@ pub fn replacePseudoregisters(function: *assembly.Function, state: *lib.State) a
 
 fn replacePseudoOperand(
     op: *assembly.Operand,
-    map: *std.AutoHashMap(lib.Identifier, i32),
+    map: *lib.Identifier.HashMap(i32),
     state: *lib.State,
     bytes_allocated: *usize,
 ) lib.AllocError!void {
@@ -65,9 +64,9 @@ fn replacePseudoOperand(
 
             if (data.attributes == .static) {
                 const global = data.attributes.isGlobal();
-                const name = state.identifiers.get(ident).?;
+                const name = ident.str;
                 const decorated = try state.target.decorateSymbol(name, global, state.arena);
-                op.* = .{ .data = try state.identifiers.intern(decorated) };
+                op.* = .{ .data = try state.identifiers.create(decorated) };
                 return;
             }
 

@@ -14,7 +14,7 @@ pub fn run(
     var state = lib.State.init(gpa, arena, io, args);
     defer state.deinit();
 
-    const formatter = lib.ast.Formatter{ .state = &state };
+    const formatter = lib.ast.Formatter{};
 
     const file_id = try attempt("open input file", &state, stderr, state.openFile(args.input_path));
 
@@ -22,7 +22,7 @@ pub fn run(
     defer tokens.deinit(gpa);
 
     if (args.lex_only) {
-        try attempt("write tokens", &state, stderr, writeTokens(tokens.items, stdout, &state));
+        try attempt("write tokens", &state, stderr, writeTokens(tokens.items, stdout));
         return;
     }
 
@@ -149,9 +149,9 @@ fn reportError(action: []const u8, err: anyerror, state: ?*lib.State, stderr: *s
     }
 }
 
-fn writeTokens(tokens: []const lib.Token, writer: *std.Io.Writer, state: *lib.State) lib.WriterError!void {
+fn writeTokens(tokens: []const lib.Token, writer: *std.Io.Writer) lib.WriterError!void {
     for (tokens) |token| {
-        try token.fmt(writer, state);
+        try token.fmt(writer);
         try writer.writeAll("\n");
     }
 }

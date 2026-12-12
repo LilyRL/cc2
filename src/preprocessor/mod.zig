@@ -107,7 +107,7 @@ pub const Macro = struct {
 
     fn argumentIndex(param_names: []const lib.Identifier, ident: lib.Identifier) ?usize {
         for (param_names, 0..) |param, i| {
-            if (param.id == ident.id) return i;
+            if (lib.Identifier.eql(param, ident)) return i;
         }
         return null;
     }
@@ -170,7 +170,7 @@ const Preprocessor = struct {
     stack: std.ArrayList(Token),
     cond_stack: std.ArrayList(CondFrame),
     out: std.ArrayList(Token),
-    macros: std.AutoHashMap(lib.Identifier, Macro),
+    macros: lib.Identifier.HashMap(Macro),
     // stores currently expanding macros, and disables them until they've finished expanding,
     // so that you can't have infinite recursion
     // https://en.wikipedia.org/wiki/Painted_blue
@@ -189,7 +189,7 @@ const Preprocessor = struct {
             .stack = std.ArrayList(Token).empty,
             .cond_stack = std.ArrayList(CondFrame).empty,
             .out = std.ArrayList(Token).empty,
-            .macros = std.AutoHashMap(lib.Identifier, Macro).init(state.gpa),
+            .macros = lib.Identifier.HashMap(Macro).init(state.gpa),
             .expansion_stack = std.ArrayList(ExpansionFrame).empty,
             .include_stack = std.ArrayList(usize).empty,
             .included_files = std.AutoHashMap(lib.FileId, void).init(state.gpa),
@@ -198,8 +198,8 @@ const Preprocessor = struct {
         };
     }
 
-    fn lookupDirective(self: *const Preprocessor, name: lib.Identifier) ?Directive {
-        return directive_map.get(self.state.identifiers.get(name) orelse "");
+    fn lookupDirective(name: lib.Identifier) ?Directive {
+        return directive_map.get(name.str);
     }
 
     fn loadTokens(self: *Preprocessor, tokens: []const Token) Error!void {
@@ -255,7 +255,7 @@ const Preprocessor = struct {
 
     fn isExpansionDisabled(self: *const Preprocessor, name: lib.Identifier) bool {
         for (self.expansion_stack.items) |frame| {
-            if (frame.name.id == name.id) {
+            if (lib.Identifier.eql(frame.name, name)) {
                 return true;
             }
         }
@@ -268,7 +268,7 @@ const Preprocessor = struct {
         self: *Preprocessor,
         input: []const Token,
         out: *std.ArrayList(Token),
-        disabled: *std.AutoHashMap(lib.Identifier, void),
+        disabled: *lib.Identifier.HashMap(void),
         mode: ExpansionMode,
     ) Error!void {
         var i: usize = 0;
@@ -279,7 +279,7 @@ const Preprocessor = struct {
             if (token.tag == .ident) {
                 const id = token.tag.ident;
 
-                if (mode == .condition and id.id == (try self.state.identifiers.intern("defined")).id) {
+                if (mode == .condition and lib.Identifier.eql(id, .{ .str = "define" })) {
                     const name, const span = try self.consumeDefined(input, &i);
                     const value: i64 = if (self.macros.contains(name)) 1 else 0;
 
@@ -315,7 +315,7 @@ const Preprocessor = struct {
         input: []const Token,
         i: *usize,
         out: *std.ArrayList(Token),
-        disabled: *std.AutoHashMap(lib.Identifier, void),
+        disabled: *lib.Identifier.HashMap(void),
         mode: ExpansionMode,
     ) Error!void {
         var arguments = std.ArrayList([]const Token).empty;
@@ -385,7 +385,7 @@ const Preprocessor = struct {
     fn expandArguments(
         self: *Preprocessor,
         arguments: []const []const Token,
-        disabled: *std.AutoHashMap(lib.Identifier, void),
+        disabled: *lib.Identifier.HashMap(void),
         mode: ExpansionMode,
     ) Error!ExpandedArguments {
         var expanded_arguments = ExpandedArguments{
@@ -434,7 +434,7 @@ const Preprocessor = struct {
         var expanded = std.ArrayList(Token).empty;
         defer expanded.deinit(self.gpa);
 
-        var disabled = std.AutoHashMap(lib.Identifier, void).init(self.gpa);
+        var disabled = lib.Identifier.HashMap(void).init(self.gpa);
         defer disabled.deinit();
         try self.expandTokenList(tokens.items, &expanded, &disabled, .condition);
 
@@ -579,7 +579,7 @@ const Preprocessor = struct {
     }
 
     fn handleDirective(self: *Preprocessor, name: lib.Identifier, args: []const u8, span: lib.Span) Error!void {
-        const directive = self.lookupDirective(name) orelse {
+        const directive = lookupDirective(name) orelse {
             try self.state.diagnostics.addMessage(.preprocess, "unknown directive", span);
             return Error.Invalid;
         };
@@ -695,7 +695,7 @@ const Preprocessor = struct {
         var tokens = try self.state.lex(file);
         defer tokens.deinit(self.gpa);
 
-        if (try self.fileHasPragmaOnce(tokens.items) and self.included_files.contains(file)) {
+        if (try fileHasPragmaOnce(tokens.items) and self.included_files.contains(file)) {
             return;
         }
 
@@ -709,14 +709,14 @@ const Preprocessor = struct {
         try self.loadTokens(tokens.items);
     }
 
-    fn fileHasPragmaOnce(self: *Preprocessor, tokens: []const Token) Error!bool {
+    fn fileHasPragmaOnce(tokens: []const Token) Error!bool {
         for (tokens) |token| {
             const directive = switch (token.tag) {
                 .directive => |d| d,
                 else => continue,
             };
 
-            if (self.lookupDirective(directive.name) != .pragma) continue;
+            if (lookupDirective(directive.name) != .pragma) continue;
 
             if (std.mem.eql(u8, std.mem.trim(u8, directive.arguements, " \t\r\n"), "once")) {
                 return true;
@@ -771,7 +771,7 @@ const Preprocessor = struct {
 
         try self.ensureArgumentCount(macro, arguments.items.len, ident_span);
 
-        var disabled = std.AutoHashMap(lib.Identifier, void).init(self.gpa);
+        var disabled = lib.Identifier.HashMap(void).init(self.gpa);
         defer disabled.deinit();
 
         for (self.expansion_stack.items) |frame| {

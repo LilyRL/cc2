@@ -20,10 +20,10 @@ pub const Token = struct {
     span: Span,
     tag: Tag,
 
-    pub fn fmt(self: Token, writer: anytype, state: *lib.State) lib.WriterError!void {
+    pub fn fmt(self: Token, writer: anytype) lib.WriterError!void {
         try writer.print("{d:0>3}..{d:0>3}: ", .{ self.span.start, self.span.end });
         switch (self.tag) {
-            .ident => |i| try writer.print("identifier({s})", .{state.identifiers.get(i).?}),
+            .ident => |i| try writer.print("identifier({s})", .{i.str}),
             .literal => |c| try c.fmt(writer),
             else => try writer.print("{s}", .{@tagName(self.tag)}),
         }
@@ -285,7 +285,7 @@ pub const Lexer = struct {
                 .tag = tag,
             });
         } else {
-            const ident = try self.identifiers.intern(text);
+            const ident = try self.identifiers.create(text);
             try self.pushToken(.{
                 .span = span,
                 .tag = .{ .ident = ident },
@@ -456,7 +456,7 @@ pub const Lexer = struct {
         const name_start = self.current;
         self.consumeWhile(isIdentifierBody);
         const text = self.input[name_start..self.current];
-        const ident = try self.identifiers.intern(text);
+        const ident = try self.identifiers.create(text);
 
         var arguements_buffer = std.ArrayList(u8).empty;
         defer arguements_buffer.deinit(self.gpa);

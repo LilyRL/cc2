@@ -1,7 +1,6 @@
 const lib = @import("root.zig");
-const std = @import("std");
 
-pub const Symbols = std.AutoHashMap(lib.Identifier, Symbol);
+pub const Symbols = lib.Identifier.HashMap(Symbol);
 
 pub const Scope = enum { global, local };
 

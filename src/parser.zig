@@ -372,7 +372,7 @@ const Parser = struct {
                         try self.tokens.consume(.close_paren);
                         const span = next_token.span.join(self.tokens.prev().span);
 
-                        const name_str = self.identifiers.get(i).?;
+                        const name_str = i.str;
                         const expr = if (lib.Builtin.fromStr(name_str)) |builtin|
                             try self.newExpr(.{ .builtin = .{ .builtin = builtin, .args = args } }, span)
                         else

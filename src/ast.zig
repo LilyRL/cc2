@@ -282,8 +282,6 @@ pub const Stmt = struct {
 ///////////////////////////////////////////////////////////////////////////////
 
 pub const Formatter = struct {
-    state: *lib.State,
-
     const Self = @This();
     const Writer = std.Io.Writer;
 
@@ -302,7 +300,7 @@ pub const Formatter = struct {
 
     pub fn formatExpression(self: *const Self, expr: *const Expr, writer: *Writer) Error!void {
         switch (expr.tag) {
-            .variable => |i| try writer.print("ident({s})", .{self.state.identifiers.get(i).?}),
+            .variable => |i| try writer.print("ident({s})", .{i.str}),
             .literal => |c| try formatConstant(c, writer),
             .cast => |c| {
                 try writer.writeAll("(");
@@ -351,7 +349,7 @@ pub const Formatter = struct {
                 try writer.writeAll(")");
             },
             .call => |c| {
-                try writer.writeAll(self.state.identifiers.get(c.name).?);
+                try writer.writeAll(c.name.str);
                 try writer.writeAll("(");
                 for (c.args, 0..) |arg, i| {
                     if (i != 0) try writer.writeAll(", ");
@@ -444,11 +442,11 @@ pub const Formatter = struct {
                 try writer.writeAll(";\n");
             },
             .goto => |l| {
-                try writer.print("goto {s}", .{self.state.identifiers.get(l).?});
+                try writer.print("goto {s}", .{l.str});
                 try writer.writeAll(";\n");
             },
             .label => |i| {
-                try writer.print("{s}:\n", .{self.state.identifiers.get(i.name).?});
+                try writer.print("{s}:\n", .{i.name.str});
                 try self.formatStatement(i.stmt, writer, indentation);
             },
             .compound => |block| {
@@ -458,9 +456,7 @@ pub const Formatter = struct {
                 try writer.writeAll("break ");
 
                 if (i) |ident| {
-                    if (self.state.identifiers.get(ident)) |str| {
-                        try writer.writeAll(str);
-                    }
+                    try writer.writeAll(ident.str);
                 }
 
                 try writer.writeAll(";\n");
@@ -469,9 +465,7 @@ pub const Formatter = struct {
                 try writer.writeAll("continue ");
 
                 if (i) |ident| {
-                    if (self.state.identifiers.get(ident)) |str| {
-                        try writer.writeAll(str);
-                    }
+                    try writer.writeAll(ident.str);
                 }
 
                 try writer.writeAll(";\n");
@@ -479,11 +473,11 @@ pub const Formatter = struct {
             .@"while" => |w| {
                 try writer.writeAll("while (");
                 try self.formatExpression(w.cond, writer);
-                try writer.print(") [{s}]: \n", .{self.state.identifiers.get(w.label).?});
+                try writer.print(") [{s}]: \n", .{w.label.str});
                 try self.formatStatement(w.body, writer, indentation);
             },
             .do_while => |d| {
-                try writer.print("do [{s}]: \n", .{self.state.identifiers.get(d.label).?});
+                try writer.print("do [{s}]: \n", .{d.label.str});
                 try self.formatStatement(d.body, writer, indentation);
                 try writer.writeAll(" while (");
                 try self.formatExpression(d.cond, writer);
@@ -508,13 +502,13 @@ pub const Formatter = struct {
                 if (f.post) |post| {
                     try self.formatExpression(post, writer);
                 }
-                try writer.print(") [{s}]: \n", .{self.state.identifiers.get(f.label).?});
+                try writer.print(") [{s}]: \n", .{f.label.str});
                 try self.formatStatement(f.body, writer, indentation);
             },
             .@"switch" => |s| {
                 try writer.writeAll("switch (");
                 try self.formatExpression(s.value, writer);
-                try writer.print(") [{s}]: \n", .{self.state.identifiers.get(s.label).?});
+                try writer.print(") [{s}]: \n", .{s.label.str});
                 try self.formatStatement(s.body, writer, indentation);
             },
             .case => |c| {
@@ -563,11 +557,11 @@ pub const Formatter = struct {
         try indent(writer, indentation);
         try formatType(func.return_type, writer);
         try writer.writeAll(" ");
-        try writer.writeAll(self.state.identifiers.get(func.name).?);
+        try writer.writeAll(func.name.str);
         try writer.writeAll("(");
         for (func.params, 0..) |param, i| {
             if (i != 0) try writer.writeAll(", ");
-            try self.formatFunctionParameter(param, writer);
+            try Self.formatFunctionParameter(param, writer);
         }
         try writer.writeAll(") ");
 
@@ -604,10 +598,10 @@ pub const Formatter = struct {
         }
     }
 
-    pub fn formatFunctionParameter(self: *const Self, param: FunctionParameter, writer: *Writer) lib.WriterError!void {
+    pub fn formatFunctionParameter(param: FunctionParameter, writer: *Writer) lib.WriterError!void {
         try formatType(param.ty, writer);
         try writer.writeAll(" ");
-        try writer.writeAll(self.state.identifiers.get(param.name).?);
+        try writer.writeAll(param.name.str);
     }
 
     fn indent(writer: *Writer, indentation: usize) lib.WriterError!void {
@@ -620,7 +614,7 @@ pub const Formatter = struct {
         try indent(writer, indentation);
         try formatType(var_decl.ty, writer);
         try writer.writeAll(" ");
-        try writer.writeAll(self.state.identifiers.get(var_decl.name).?);
+        try writer.writeAll(var_decl.name.str);
         if (var_decl.init) |init_expr| {
             try writer.writeAll(" = ");
             try self.formatExpression(init_expr, writer);

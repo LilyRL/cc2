@@ -32,60 +32,6 @@ pub fn build(b: *std.Build) void {
         }),
     });
 
-    const zgui = b.dependency("zgui", .{
-        .target = target,
-        .optimize = optimize,
-        .shared = false,
-        .backend = .glfw_wgpu,
-    });
-
-    const zglfw = b.dependency("zglfw", .{
-        .target = target,
-        .optimize = optimize,
-        .shared = false,
-    });
-
-    const zgpu = b.dependency("zgpu", .{
-        .target = target,
-        .optimize = optimize,
-    });
-
-    const debugger = b.addExecutable(.{
-        .name = "cc2_debugger",
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("debugger/main.zig"),
-            .target = target,
-            .optimize = optimize,
-            .error_tracing = false,
-            .imports = &.{
-                .{ .name = "cc2", .module = mod },
-                .{ .name = "zgui", .module = zgui.module("root") },
-                .{ .name = "zglfw", .module = zglfw.module("root") },
-                .{ .name = "zgpu", .module = zgpu.module("root") },
-                .{ .name = "zpool", .module = b.dependency("zpool", .{}).module("root") },
-            },
-        }),
-    });
-
-    debugger.root_module.linkLibrary(zgui.artifact("imgui"));
-    debugger.root_module.linkLibrary(zglfw.artifact("glfw"));
-    debugger.root_module.linkLibrary(zgpu.artifact("zdawn"));
-
-    @import("zgpu").addLibraryPathsTo(debugger);
-
-    if (target.result.os.tag == .linux) {
-        if (b.lazyDependency("system_sdk", .{})) |system_sdk| {
-            const lib_dir = switch (target.result.cpu.arch) {
-                .x86_64 => "linux/lib/x86_64-linux-gnu",
-                .aarch64 => "linux/lib/aarch64-linux-gnu",
-                else => null,
-            };
-            if (lib_dir) |dir| {
-                debugger.root_module.addLibraryPath(system_sdk.path(dir));
-            }
-        }
-    }
-
     const args = b.dependency("args", .{ .target = target, .optimize = optimize });
 
     const test_harness = b.addExecutable(.{
@@ -107,7 +53,6 @@ pub fn build(b: *std.Build) void {
     // step). By default the install prefix is `zig-out/` but can be overridden
     // by passing `--prefix` or `-p`.
     b.installArtifact(exe);
-    b.installArtifact(debugger);
     b.installArtifact(test_harness);
 
     const run_step = b.step("run", "Run the app");
@@ -115,12 +60,6 @@ pub fn build(b: *std.Build) void {
     run_step.dependOn(&run_cmd.step);
     run_cmd.step.dependOn(b.getInstallStep());
     run_cmd.addPassthruArgs();
-
-    const debug_step = b.step("debug", "Run the debug GUI");
-    const debug_cmd = b.addRunArtifact(debugger);
-    debug_step.dependOn(&debug_cmd.step);
-    debug_cmd.step.dependOn(b.getInstallStep());
-    debug_cmd.addPassthruArgs();
 
     const test_harness_step = b.step("compiler-tests", "Run the test harness");
     const test_harness_cmd = b.addRunArtifact(test_harness);

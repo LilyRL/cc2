@@ -26,12 +26,12 @@ pub const TopLevel = union(enum) {
         _ = context;
         return switch (a) {
             .variable => |v1| switch (b) {
-                .variable => |v2| v1.name.id < v2.name.id,
+                .variable => |v2| v1.name.lessThan(v2.name),
                 .function => true,
             },
             .function => |f1| switch (b) {
                 .variable => false,
-                .function => |f2| f1.name.id < f2.name.id,
+                .function => |f2| f1.name.lessThan(f2.name),
             },
         };
     }
@@ -176,7 +176,7 @@ const Instructions = struct {
         return .{ .variable = tmp_name };
     }
 
-    fn createTemporarySuffix(self: *Instructions, base: lib.Identifier, suffix: []const u8, ty: lib.Type) lib.AllocError!Value {
+    fn createTemporarySuffix(self: *Instructions, base: []const u8, suffix: []const u8, ty: lib.Type) lib.AllocError!Value {
         const tmp_name = try self.state.identifiers.makeUniqueSuffix(base, suffix);
         try self.state.symbols.put(tmp_name, .temporary(ty));
         return .{ .variable = tmp_name };
@@ -355,7 +355,7 @@ fn findFunction(program: *const lib.ast.Program, name: lib.Identifier) ?lib.ast.
     for (program.declarations.items) |decl| {
         switch (decl) {
             .function => |function| {
-                if (function.name.id == name.id) return function;
+                if (lib.Identifier.eql(function.name, name)) return function;
             },
             .variable => {},
         }
@@ -366,7 +366,7 @@ fn findFunction(program: *const lib.ast.Program, name: lib.Identifier) ?lib.ast.
 fn isBuiltinInstantiation(program: *const lib.ast.Program, name: lib.Identifier) bool {
     var iter = program.builtin_instantiations.map.valueIterator();
     while (iter.next()) |entry| {
-        if (entry.func_ident.id == name.id) return true;
+        if (lib.Identifier.eql(entry.func_ident, name)) return true;
     }
     return false;
 }
@@ -537,7 +537,7 @@ fn lowerExpr(expr: *lib.ast.Expr, instructions: *Instructions, state: *lib.State
             }
 
             const return_type = state.symbols.get(c.name).?.ty.function.*.return_type;
-            const result = try instructions.createTemporarySuffix(c.name, "result", return_type);
+            const result = try instructions.createTemporarySuffix(c.name.str, "result", return_type);
 
             try instructions.call(c.name, args, result);
             return result;
@@ -607,9 +607,9 @@ fn lowerStmt(stmt: *lib.ast.Stmt, instructions: *Instructions, state: *lib.State
             }
         },
         .do_while => |w| {
-            const start_label = try state.identifiers.addSuffixStr(w.label, "start");
-            const continue_label = try state.identifiers.addSuffixStr(w.label, "continue");
-            const break_label = try state.identifiers.addSuffixStr(w.label, "break");
+            const start_label = try state.identifiers.addSuffix(w.label.str, "start");
+            const continue_label = try state.identifiers.addSuffix(w.label.str, "continue");
+            const break_label = try state.identifiers.addSuffix(w.label.str, "break");
 
             try instructions.label(start_label);
             try lowerStmt(w.body, instructions, state);
@@ -619,8 +619,8 @@ fn lowerStmt(stmt: *lib.ast.Stmt, instructions: *Instructions, state: *lib.State
             try instructions.label(break_label);
         },
         .@"while" => |w| {
-            const continue_label = try state.identifiers.addSuffixStr(w.label, "continue");
-            const break_label = try state.identifiers.addSuffixStr(w.label, "break");
+            const continue_label = try state.identifiers.addSuffix(w.label.str, "continue");
+            const break_label = try state.identifiers.addSuffix(w.label.str, "break");
 
             try instructions.label(continue_label);
             const result = try lowerExpr(w.cond, instructions, state);
@@ -630,9 +630,9 @@ fn lowerStmt(stmt: *lib.ast.Stmt, instructions: *Instructions, state: *lib.State
             try instructions.label(break_label);
         },
         .@"for" => |f| {
-            const start_label = try state.identifiers.addSuffixStr(f.label, "start");
-            const continue_label = try state.identifiers.addSuffixStr(f.label, "continue");
-            const break_label = try state.identifiers.addSuffixStr(f.label, "break");
+            const start_label = try state.identifiers.addSuffix(f.label.str, "start");
+            const continue_label = try state.identifiers.addSuffix(f.label.str, "continue");
+            const break_label = try state.identifiers.addSuffix(f.label.str, "break");
 
             try instructions.comment("for loop");
 
@@ -676,11 +676,11 @@ fn lowerStmt(stmt: *lib.ast.Stmt, instructions: *Instructions, state: *lib.State
             }
         },
         .@"break" => |name| {
-            const break_label = try state.identifiers.addSuffixStr(name.?, "break");
+            const break_label = try state.identifiers.addSuffix(name.?.str, "break");
             try instructions.jmp(break_label);
         },
         .@"continue" => |name| {
-            const break_label = try state.identifiers.addSuffixStr(name.?, "continue");
+            const break_label = try state.identifiers.addSuffix(name.?.str, "continue");
             try instructions.jmp(break_label);
         },
         .case => |case| {
@@ -695,7 +695,7 @@ fn lowerStmt(stmt: *lib.ast.Stmt, instructions: *Instructions, state: *lib.State
         .@"switch" => |s| {
             const result = try lowerExpr(s.value, instructions, state);
             const is_equal = try instructions.createTemporary("switch_case_is_equal", .int);
-            const break_label = try state.identifiers.addSuffixStr(s.label, "break");
+            const break_label = try state.identifiers.addSuffix(s.label.str, "break");
 
             for (s.cases.items) |case| {
                 const case_value: Value = .{ .constant = case.value };

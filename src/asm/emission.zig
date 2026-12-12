@@ -28,7 +28,7 @@ pub fn writeProgram(program: *const assembly.Program, writer: *Writer, state: *S
 }
 
 fn writeFunction(function: *assembly.Function, writer: *Writer, state: *State) Error!void {
-    const name = state.identifiers.get(function.name).?;
+    const name = function.name.str;
 
     if (state.target.binary_format == .elf)
         try writer.print("    .type {s} @function\n", .{name});
@@ -166,9 +166,9 @@ const Helper = struct {
                 try self.writer.writeAll(register_name);
             },
             .stack => |offset| try self.writer.print("{}(%rbp)", .{offset}),
-            .data => |data_name| try self.writer.print("{s}(%rip)", .{self.state.identifiers.get(data_name).?}),
+            .data => |data_name| try self.writer.print("{s}(%rip)", .{data_name.str}),
             .constant => |constant_name| {
-                const name_str = self.state.identifiers.get(constant_name).?;
+                const name_str = constant_name.str;
                 switch (self.state.target.binary_format) {
                     .elf => try self.writer.print(".L{s}(%rip)", .{name_str}),
                     .mach => try self.writer.print("L{s}(%rip)", .{name_str}),
@@ -302,7 +302,7 @@ fn writeInstruction(instruction: assembly.Instruction, writer: *Writer, state: *
             try helper.name("jmp");
             try helper.put(" ");
 
-            const name = state.identifiers.get(target).?;
+            const name = target.str;
             try state.target.writeLocalLabel(name, writer);
         },
         .jump_cc => |jump| {
@@ -311,7 +311,7 @@ fn writeInstruction(instruction: assembly.Instruction, writer: *Writer, state: *
             try helper.put(cc);
             try helper.put(" ");
 
-            const name = state.identifiers.get(jump.target).?;
+            const name = jump.target.str;
             try state.target.writeLocalLabel(name, writer);
         },
         .set_cc => |set| {
@@ -322,7 +322,7 @@ fn writeInstruction(instruction: assembly.Instruction, writer: *Writer, state: *
             try helper.firstOpSize(set.operand, 1);
         },
         .label => |ident| {
-            const name = state.identifiers.get(ident).?;
+            const name = ident.str;
             try state.target.writeLocalLabel(name, writer);
             try helper.put(":");
         },
@@ -332,7 +332,7 @@ fn writeInstruction(instruction: assembly.Instruction, writer: *Writer, state: *
             try helper.put(" ");
 
             const attributes = state.symbols.get(ident).?.attributes;
-            const name = state.identifiers.get(ident).?;
+            const name = ident.str;
             try state.target.writeDecoratedSymbol(name, attributes.isGlobal(), writer);
 
             if (state.target.binary_format == .elf and !attributes.isDefined()) {
@@ -385,7 +385,7 @@ fn writeInstruction(instruction: assembly.Instruction, writer: *Writer, state: *
 // TODO: write a convenience function that both writeConstant and writeVariable call, to remove biolerplate
 
 fn writeConstant(constant: *assembly.StaticConstant, writer: *Writer, state: *State) Error!void {
-    const name = state.identifiers.get(constant.name).?;
+    const name = constant.name.str;
     try state.target.writeGlobalDirective(name, false, writer);
     try writer.writeAll("    .section .rodata\n");
 
@@ -409,7 +409,7 @@ fn writeConstant(constant: *assembly.StaticConstant, writer: *Writer, state: *St
 fn writeVariable(variable: *assembly.StaticVariable, writer: *Writer, state: *State) Error!void {
     const in_bss = variable.init.isZero() and !variable.init.isFloatingPoint();
 
-    const name = state.identifiers.get(variable.name).?;
+    const name = variable.name.str;
     try state.target.writeGlobalDirective(name, variable.global, writer);
     try writer.writeAll(if (in_bss) "    .bss\n" else "    .data\n");
 

@@ -310,11 +310,11 @@ pub fn renameAllLabels(program: *lib.ast.Program, compiler_state: *lib.State) Er
         fn process(stmt: *lib.ast.Stmt, state: Self) Error!Self {
             switch (stmt.tag) {
                 .label => |*l| {
-                    l.name = try state.interner.addPrefix(l.name, state.function_name);
+                    l.name = try state.interner.addPrefix(l.name.str, state.function_name.str);
                     return state;
                 },
                 .goto => |*i| {
-                    i.* = try state.interner.addPrefix(i.*, state.function_name);
+                    i.* = try state.interner.addPrefix(i.str, state.function_name.str);
                     return state;
                 },
                 else => return state,
@@ -344,7 +344,7 @@ pub fn renameAllLabels(program: *lib.ast.Program, compiler_state: *lib.State) Er
 
 pub fn checkIfAllGotosPointSomewhereValid(program: *lib.ast.Program, compiler_state: *lib.State) Error!void {
     const State = struct {
-        labels: *std.AutoHashMap(lib.Identifier, lib.Span),
+        labels: *lib.Identifier.HashMap(lib.Span),
         diagnostics: *lib.Diagnostics,
 
         const Self = @This();
@@ -384,7 +384,7 @@ pub fn checkIfAllGotosPointSomewhereValid(program: *lib.ast.Program, compiler_st
     var func_iter = program.functionIter();
     while (func_iter.next()) |func| {
         if (func.body) |body| {
-            var labels = std.AutoHashMap(lib.Identifier, lib.Span).init(compiler_state.gpa);
+            var labels = lib.Identifier.HashMap(lib.Span).init(compiler_state.gpa);
             defer labels.deinit();
             const label_state = State{ .diagnostics = &compiler_state.diagnostics, .labels = &labels };
 
