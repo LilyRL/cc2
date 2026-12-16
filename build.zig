@@ -40,12 +40,44 @@ pub fn build(b: *std.Build) void {
             .root_source_file = b.path("test-harness/main.zig"),
             .target = target,
             .optimize = optimize,
-            .error_tracing = false,
             .imports = &.{
                 .{ .name = "cc2", .module = mod },
                 .{ .name = "args", .module = args.module("args") },
             },
         }),
+    });
+
+    const webui = b.dependency("zig_webui", .{
+        .target = target,
+        .optimize = optimize,
+    }).module("webui");
+
+    const debugger_module = b.createModule(.{
+        .root_source_file = b.path("debugger/main.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{
+            .{ .name = "cc2", .module = mod },
+            .{ .name = "webui", .module = webui },
+        },
+    });
+
+    switch (target.result.os.tag) {
+        .macos => {
+            debugger_module.link_libc = true;
+            debugger_module.linkSystemLibrary("objc", .{});
+            for ([_][]const u8{ "Foundation", "AppKit", "WebKit" }) |framework|
+                debugger_module.linkFramework(framework, .{});
+        },
+        .linux => debugger_module.link_libc = true,
+        .windows => for ([_][]const u8{ "user32", "gdi32", "ole32", "kernel32", "dwmapi" }) |library|
+            debugger_module.linkSystemLibrary(library, .{}),
+        else => {},
+    }
+
+    const debugger = b.addExecutable(.{
+        .name = "cc2_debugger",
+        .root_module = debugger_module,
     });
 
     // This declares intent for the executable to be installed into the
@@ -54,6 +86,7 @@ pub fn build(b: *std.Build) void {
     // by passing `--prefix` or `-p`.
     b.installArtifact(exe);
     b.installArtifact(test_harness);
+    b.installArtifact(debugger);
 
     const run_step = b.step("run", "Run the app");
     const run_cmd = b.addRunArtifact(exe);
@@ -66,6 +99,12 @@ pub fn build(b: *std.Build) void {
     test_harness_step.dependOn(&test_harness_cmd.step);
     test_harness_cmd.step.dependOn(b.getInstallStep());
     test_harness_cmd.addPassthruArgs();
+
+    const debugger_step = b.step("debug", "Run the debugger");
+    const debugger_cmd = b.addRunArtifact(debugger);
+    debugger_step.dependOn(&debugger_cmd.step);
+    debugger_cmd.step.dependOn(b.getInstallStep());
+    debugger_cmd.addPassthruArgs();
 
     // Creates an executable that will run `test` blocks from the executable's
     // root module. Note that test executables only test one module at a time,
