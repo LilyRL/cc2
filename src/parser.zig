@@ -22,7 +22,7 @@ const Parser = struct {
     tokens: TokenConsumer,
     arena: std.mem.Allocator,
     gpa: std.mem.Allocator,
-    identifiers: *lib.Identifier.Interner,
+    identifiers: *Identifier.Interner,
     compiler_state: *lib.State,
 
     const Self = @This();
@@ -65,7 +65,7 @@ const Parser = struct {
                         if (peeked.tag == .colon) {
                             self.tokens.goBack();
                             const name = try self.tokens.consumeIdent();
-                            _ = self.tokens.next();
+                            self.tokens.advance();
                             const body = try self.parseStmt();
                             const span = start.join(body.span);
 
@@ -273,53 +273,65 @@ const Parser = struct {
     fn parseDeclaration(self: *Self) Error!ast.Declaration {
         const start = (try self.tokens.peekOrError()).span;
         const meta = try self.consumeTypeAndStorageClass();
-        const name_span = (try self.tokens.peekOrError()).span;
-        const name = try self.tokens.consumeIdent();
+        var declarator = try self.parseDeclarator();
+        var type_info = try declarator.process(meta.ty, self.tokens.diagnostics, self.arena);
+        const end = self.tokens.prev().span;
+        const span = start.join(end);
 
-        switch ((try self.tokens.peekOrError()).tag) {
-            // variable
-            .equal, .semicolon => {
-                var init: ?*Expr = null;
-                if (self.tokens.consumeIfPresent(.equal)) {
-                    init = (try self.parseExpr(0));
-                }
+        if (type_info.ty == .function) {
+            const params = type_info.params.?;
 
-                try self.tokens.consume(.semicolon);
-                const span = start.join(self.tokens.prev().span);
+            const peeked = try self.tokens.peekOrError();
+            const body: ?ast.Block = switch (peeked.tag) {
+                .semicolon => blk: {
+                    self.tokens.advance();
+                    type_info.ty.function.defined = false;
+                    break :blk null;
+                },
+                .open_brace => blk: {
+                    type_info.ty.function.defined = true;
+                    const body = try self.parseBlock();
+                    break :blk body;
+                },
+                else => {
+                    try self.tokens.diagnostics.failWith(.parse, "unexpected character. expected ';' or '{'", peeked.span);
+                    unreachable;
+                },
+            };
 
-                return ast.Declaration{ .variable = .{ .init = init, .name = name, .span = span, .storage_class = meta.storage_class, .ty = meta.ty } };
-            },
-            // function
-            .open_paren => {
-                _ = try self.tokens.nextOrError();
-                const params = try self.parseParamList();
-                try self.tokens.consume(.close_paren);
+            const return_type = type_info.ty.function.return_type;
 
-                var body: ?[]ast.BlockItem = null;
-                if ((try self.tokens.peekOrError()).tag == .open_brace) {
-                    body = try self.parseBlock();
-                } else {
+            return ast.Declaration{ .function = .{
+                .name = type_info.ident,
+                .name_span = type_info.name_span,
+                .span = span,
+                .body = body,
+                .params = params,
+                .return_type = return_type,
+                .storage_class = meta.storage_class,
+            } };
+        } else {
+            const next = try self.tokens.nextOrError();
+            const init: ?*Expr = switch (next.tag) {
+                .semicolon => null,
+                .equal => blk: {
+                    const expr = try self.parseExpr(0);
                     try self.tokens.consume(.semicolon);
-                }
+                    break :blk expr;
+                },
+                else => {
+                    try self.tokens.diagnostics.failWith(.parse, "unexpected character. expected '=' or ';'", next.span);
+                    unreachable;
+                },
+            };
 
-                const span = start.join(self.tokens.prev().span);
-
-                return ast.Declaration{ .function = .{
-                    .name = name,
-                    .params = params,
-                    .body = body,
-                    .span = span,
-                    .name_span = name_span,
-                    .storage_class = meta.storage_class,
-                    .return_type = meta.ty,
-                } };
-            },
-            else => {
-                const found = try self.tokens.peekOrError();
-                const message = try std.fmt.allocPrint(self.arena, "unexpected token: {s}, expected '=', ';', '('", .{@tagName(found.tag)});
-                try self.tokens.addDiagnostic(message, found.span);
-                return Error.Invalid;
-            },
+            return ast.Declaration{ .variable = .{
+                .init = init,
+                .name = type_info.ident,
+                .span = span,
+                .ty = type_info.ty,
+                .storage_class = meta.storage_class,
+            } };
         }
     }
 
@@ -328,7 +340,7 @@ const Parser = struct {
 
         while (self.tokens.peek()) |peeked| {
             if (peeked.tag == .question_mark and CONDITIONAL_PRECEDENCE > min_precidence) {
-                _ = self.tokens.next();
+                self.tokens.advance();
                 const mhs = try self.parseExpr(0);
                 try self.tokens.consume(.colon);
                 const rhs = try self.parseExpr(CONDITIONAL_PRECEDENCE);
@@ -389,11 +401,16 @@ const Parser = struct {
                 const open = next_token.span;
 
                 const expr = if (self.isTypeNext()) blk: {
-                    const ty = try self.consumeType();
+                    const base_ty = try self.consumeType();
+                    var abstract_declarator = try self.parseAbstractDeclarator();
+                    const resulting_type = try abstract_declarator.process(base_ty, self.arena);
                     try self.tokens.consume(.close_paren);
                     const inner_expr = try self.parseAtom();
                     const close = self.tokens.prev().span;
-                    break :blk try self.newExpr(.{ .cast = .{ .target_type = ty, .expr = inner_expr } }, open.join(close));
+                    break :blk try self.newExpr(
+                        .{ .cast = .{ .target_type = resulting_type, .expr = inner_expr } },
+                        open.join(close),
+                    );
                 } else blk: {
                     const inner_expr = try self.parseExpr(0);
                     try self.tokens.consume(.close_paren);
@@ -430,6 +447,8 @@ const Parser = struct {
             .hyphen => return self.unary(.negate),
             .bang => return self.unary(.not),
             .tilde => return self.unary(.bitwise_not),
+            .ampersand => return self.addrOf(),
+            .asterisk => return self.deref(),
             .increment => return self.prefixIncDec(.increment),
             .decrement => return self.prefixIncDec(.decrement),
             else => {
@@ -464,7 +483,7 @@ const Parser = struct {
             specifiers[num_specifiers] = specifier;
             num_specifiers += 1;
 
-            _ = self.tokens.next();
+            self.tokens.advance();
         }
 
         const span = start.join(self.tokens.currentSpan());
@@ -532,6 +551,20 @@ const Parser = struct {
         return self.newExpr(.{ .unary = .{ .op = operator, .expr = expr } }, span);
     }
 
+    fn addrOf(self: *Self) Error!*Expr {
+        const start = self.tokens.currentSpan();
+        const expr = try self.parseAtom();
+        const span = start.join(expr.span);
+        return self.newExpr(.{ .addr_of = expr }, span);
+    }
+
+    fn deref(self: *Self) Error!*Expr {
+        const start = self.tokens.currentSpan();
+        const expr = try self.parseAtom();
+        const span = start.join(expr.span);
+        return self.newExpr(.{ .deref = expr }, span);
+    }
+
     fn postfix(self: *Self, expr: *Expr) Error!*Expr {
         var new_expr = expr;
 
@@ -542,7 +575,7 @@ const Parser = struct {
                 else => break,
             };
 
-            _ = self.tokens.next();
+            self.tokens.advance();
 
             const span = expr.span.join(tok.span);
             new_expr = try self.newExpr(.{ .postfix = .{ .op = op, .target = new_expr } }, span);
@@ -563,12 +596,17 @@ const Parser = struct {
         }
     }
 
-    fn parseParamList(self: *Self) Error![]ast.FunctionParameter {
+    fn parseParamList(self: *Self) Error!?[]ParamInfo {
+        if (!self.tokens.consumeIfPresent(.open_paren)) {
+            return null;
+        }
+
         if ((try self.tokens.peekOrError()).tag == .void) {
-            _ = self.tokens.next();
-            return &[0]ast.FunctionParameter{};
+            self.tokens.advance();
+            try self.tokens.consume(.close_paren);
+            return &.{};
         } else {
-            var params = std.ArrayList(ast.FunctionParameter).empty;
+            var params = std.ArrayList(ParamInfo).empty;
             defer params.deinit(self.gpa);
 
             var i: usize = 0;
@@ -581,10 +619,8 @@ const Parser = struct {
                     try self.tokens.consume(.comma);
                 }
 
-                const ty = try self.consumeType();
-                const name = try self.tokens.consumeIdent();
-                const span = peeked.span.join(self.tokens.currentSpan());
-                try params.append(self.gpa, .{ .span = span, .name = name, .ty = ty });
+                const param = try self.parseParam();
+                try params.append(self.gpa, param);
 
                 i += 1;
             }
@@ -594,7 +630,8 @@ const Parser = struct {
                 return Error.Invalid;
             }
 
-            return self.copyToArena(ast.FunctionParameter, params);
+            try self.tokens.consume(.close_paren);
+            return try self.copyToArena(ParamInfo, params);
         }
     }
 
@@ -639,7 +676,7 @@ const Parser = struct {
     fn parseForInit(self: *Self) Error!ast.ForInit {
         if (self.tokens.peek()) |peeked| {
             if (peeked.tag == .semicolon) {
-                _ = self.tokens.next().?;
+                self.tokens.advance();
                 return .none;
             }
 
@@ -724,7 +761,7 @@ const Parser = struct {
             specifiers[num_specifiers] = specifier;
             num_specifiers += 1;
 
-            _ = self.tokens.next();
+            self.tokens.advance();
         }
 
         const span = start.join(self.tokens.currentSpan());
@@ -796,6 +833,90 @@ const Parser = struct {
                 return .int;
             }
         }
+    }
+
+    fn parseSimpleDeclarator(self: *Self) Error!Declarator {
+        if (self.tokens.next()) |peeked| {
+            switch (peeked.tag) {
+                .open_paren => {
+                    var decl: Declarator = try self.parseDeclarator();
+                    try self.tokens.consume(.close_paren);
+                    decl.span = decl.span.join(peeked.span).join(self.tokens.currentSpan());
+                    return decl;
+                },
+                .ident => |i| {
+                    return .{ .span = peeked.span, .tag = .{ .ident = i } };
+                },
+                else => {
+                    try self.tokens.addDiagnostic("unexpected token. expected identifier or '('", peeked.span);
+                    return Error.Invalid;
+                },
+            }
+        } else {
+            try self.tokens.addDiagnostic("unexpected end of file, expected declarator", self.tokens.currentSpan());
+            return Error.Invalid;
+        }
+    }
+
+    fn parseDirectDeclarator(self: *Self) Error!Declarator {
+        const simple = try self.parseSimpleDeclarator();
+        const maybe_params = try self.parseParamList();
+
+        if (maybe_params) |params| {
+            const last_span = if (params.len == 0) simple.span else params[params.len - 1].declarator.span;
+            const span = simple.span.join(last_span);
+            return .{ .span = span, .tag = .{ .func = .{ .params = params, .declarator = try lib.utils.new(self.arena, simple) } } };
+        } else {
+            return simple;
+        }
+    }
+
+    fn parseParam(self: *Self) Error!ParamInfo {
+        const ty = try self.consumeType();
+        const decl = try self.parseDeclarator();
+        return .{ .ty = ty, .declarator = decl };
+    }
+
+    fn parseDeclarator(self: *Self) Error!Declarator {
+        if (self.tokens.peek()) |peeked| {
+            if (peeked.tag == .asterisk) {
+                self.tokens.advance();
+                const inner_decl = try self.parseDeclarator();
+                const span = peeked.span.join(inner_decl.span);
+                return .{ .span = span, .tag = .{ .pointer = try lib.utils.new(self.arena, inner_decl) } };
+            } else {
+                return self.parseDirectDeclarator();
+            }
+        } else {
+            try self.tokens.addDiagnostic("unexpected end of file, expected declarator", self.tokens.currentSpan());
+            return Error.Invalid;
+        }
+    }
+
+    /// assumes declarator ends when we hit a ')'
+    fn parseAbstractDeclarator(self: *Self) Error!AbstractDeclarator {
+        const peeked = try self.tokens.peekOrError();
+        return switch (peeked.tag) {
+            .close_paren => .base,
+            .open_paren => self.parseDirectAbstractDeclarator(),
+            .asterisk => {
+                self.tokens.advance();
+                const inner = try self.parseAbstractDeclarator();
+                const ptr = try lib.utils.new(self.arena, inner);
+                return .{ .ptr = ptr };
+            },
+            else => {
+                try self.tokens.addDiagnostic("unexpected token in abstract declarator", peeked.span);
+                return Error.Invalid;
+            },
+        };
+    }
+
+    fn parseDirectAbstractDeclarator(self: *Self) Error!AbstractDeclarator {
+        try self.tokens.consume(.open_paren);
+        const decl = try self.parseAbstractDeclarator();
+        try self.tokens.consume(.close_paren);
+        return decl;
     }
 
     fn isTypeNext(self: *Self) bool {
@@ -958,3 +1079,82 @@ fn tokenToBinaryOperator(token: Token) ?BinaryOperator {
         else => null,
     };
 }
+
+// you may look at this, and think i've gone insane. but remember i havent implemented arrays yet.
+const AbstractDeclarator = union(enum) {
+    ptr: *AbstractDeclarator,
+    base,
+
+    fn process(self: *AbstractDeclarator, base_type: lib.Type, arena: std.mem.Allocator) Error!lib.Type {
+        switch (self.*) {
+            .base => return base_type,
+            .ptr => |inner| return inner.process(.{ .pointer = try lib.utils.new(arena, base_type) }, arena),
+        }
+    }
+};
+
+const ParamInfo = struct {
+    ty: lib.Type,
+    declarator: Declarator,
+};
+
+const Declarator = struct {
+    span: lib.Span,
+    tag: union(enum) {
+        ident: Identifier,
+        pointer: *Declarator,
+        func: struct { params: []ParamInfo, declarator: *Declarator },
+    },
+
+    const TypeInfo = struct { ident: Identifier, name_span: lib.Span, ty: lib.Type, params: ?[]lib.ast.FunctionParameter };
+
+    fn process(self: *const Declarator, base_type: lib.Type, diagnostics: *lib.Diagnostics, arena: std.mem.Allocator) Error!TypeInfo {
+        switch (self.tag) {
+            .ident => |name| return .{ .ident = name, .name_span = self.span, .ty = base_type, .params = null },
+            .pointer => |decl| {
+                const derived_type = lib.Type{ .pointer = try lib.utils.new(arena, base_type) };
+                return decl.process(derived_type, diagnostics, arena);
+            },
+            .func => |func| {
+                switch (func.declarator.tag) {
+                    .ident => |name| {
+                        var params = try arena.alloc(lib.ast.FunctionParameter, func.params.len);
+                        var param_types = try arena.alloc(lib.Type, func.params.len);
+                        for (func.params, 0..) |param, i| {
+                            const param_type_info = try param.declarator.process(param.ty, diagnostics, arena);
+
+                            if (param_type_info.ty == .function)
+                                try diagnostics.failWith(.parse, "function pointers aren't supported in parameters... or anywhere!!!", param.declarator.span);
+
+                            param_types[i] = param_type_info.ty;
+                            params[i] = .{
+                                .span = param.declarator.span,
+                                .name = param_type_info.ident,
+                                .ty = param_type_info.ty,
+                            };
+                        }
+
+                        // haha get it? cuz defined = undefined? no but on a serious note i used it here so that hopefully the program crashes if i dont overwrite it or do something using it later.
+                        const function_type = try arena.create(lib.types.FunctionType);
+                        function_type.* = .{
+                            .parameters = param_types,
+                            .return_type = base_type,
+                            .defined = undefined,
+                        };
+                        const derived_type = lib.Type{ .function = function_type };
+                        return TypeInfo{
+                            .ident = name,
+                            .name_span = func.declarator.span,
+                            .ty = derived_type,
+                            .params = params,
+                        };
+                    },
+                    else => {
+                        try diagnostics.failWith(.parse, "can't apply additional type derivations to a function type (aka: this compiler doesn't support function pointers... yet)", func.declarator.span);
+                        unreachable;
+                    },
+                }
+            },
+        }
+    }
+};

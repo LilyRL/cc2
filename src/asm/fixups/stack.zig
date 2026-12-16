@@ -9,6 +9,10 @@ pub fn replacePseudoregisters(function: *assembly.Function, state: *lib.State) a
     // zig oh zig why is there no easier way to do this... it's not quite so bad in rust
     for (function.instructions.items) |*instruction| {
         switch (instruction.tag) {
+            .lea => |*i| {
+                try replacePseudoOperand(&i.src, &map, state, &bytes_allocated);
+                try replacePseudoOperand(&i.dst, &map, state, &bytes_allocated);
+            },
             .mov => |*i| {
                 try replacePseudoOperand(&i.src, &map, state, &bytes_allocated);
                 try replacePseudoOperand(&i.dst, &map, state, &bytes_allocated);
@@ -55,7 +59,7 @@ fn replacePseudoOperand(
     switch (op.*) {
         .pseudo => |ident| {
             if (map.get(ident)) |offset| {
-                op.* = .{ .stack = offset };
+                op.* = .stack(offset);
                 return;
             }
 
@@ -78,7 +82,7 @@ fn replacePseudoOperand(
 
             const offset: i32 = -@as(i32, @intCast(bytes_allocated.*));
             try map.put(ident, offset);
-            op.* = .{ .stack = offset };
+            op.* = .stack(offset);
         },
         else => {},
     }

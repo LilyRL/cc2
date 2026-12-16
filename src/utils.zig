@@ -100,3 +100,9 @@ pub fn align_to(n: anytype, to: @TypeOf(n)) @TypeOf(n) {
         return n + (to - rem);
     }
 }
+
+pub fn new(alloc: std.mem.Allocator, v: anytype) !*@TypeOf(v) {
+    const ptr = try alloc.create(@TypeOf(v));
+    ptr.* = v;
+    return ptr;
+}

@@ -94,7 +94,7 @@ fn lowerFunction(tacky: lib.tacky.Function, constants: *ConstantMap, state: *lib
         const ty = param.ty(&state.symbols).toAsmType();
         const offset = 8 * i + 16;
         const operand = try out.lowerValue(param);
-        try out.mov(ty, .{ .stack = @intCast(offset) }, operand);
+        try out.mov(ty, .stack(@intCast(offset)), operand);
     }
 
     for (tacky.body.items) |instruction| {
@@ -170,6 +170,25 @@ fn lowerInstruction(tacky: lib.tacky.Instruction, out: *Instructions) Error!void
             const operand = try out.lowerValue(val);
             try out.mov(ty, operand, .{ .reg = register });
             try out.ret();
+        },
+        .load => |load| {
+            const ty = out.valueType(load.src);
+            const src = try out.lowerValue(load.src);
+            const dst = try out.lowerValue(load.dst);
+            try out.mov(.quadword, src, ax);
+            try out.mov(ty, .{ .memory = .{ .reg = .ax, .offset = 0 } }, dst);
+        },
+        .store => |store| {
+            const ty = out.valueType(store.src);
+            const src = try out.lowerValue(store.src);
+            const dst = try out.lowerValue(store.dst);
+            try out.mov(.quadword, dst, ax);
+            try out.mov(ty, src, .{ .memory = .{ .reg = .ax, .offset = 0 } });
+        },
+        .get_addr => |get_addr| {
+            const src = try out.lowerValue(get_addr.src);
+            const dst = try out.lowerValue(get_addr.dst);
+            try out.lea(.quadword, src, dst);
         },
         .unary => |u| {
             const ty = out.valueType(u.src);

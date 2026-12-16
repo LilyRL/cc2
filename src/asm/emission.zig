@@ -69,103 +69,115 @@ const Helper = struct {
         };
     }
 
+    fn _writeRegister(self: Helper, register: assembly.Register, size: usize) Error!void {
+        if (register.xmmNumber()) |n| return self.writer.print("%xmm{}", .{n});
+
+        const register_name: []const u8 = switch (register) {
+            .ax => switch (size) {
+                1 => "%al",
+                2 => "%ax",
+                4 => "%eax",
+                8 => "%rax",
+                else => unreachable,
+            },
+            .cx => switch (size) {
+                1 => "%cl",
+                2 => "%cx",
+                4 => "%ecx",
+                8 => "%rcx",
+                else => unreachable,
+            },
+            .dx => switch (size) {
+                1 => "%dl",
+                2 => "%dx",
+                4 => "%edx",
+                8 => "%rdx",
+                else => unreachable,
+            },
+            .di => switch (size) {
+                1 => "%dil",
+                2 => "%di",
+                4 => "%edi",
+                8 => "%rdi",
+                else => unreachable,
+            },
+            .si => switch (size) {
+                1 => "%sil",
+                2 => "%si",
+                4 => "%esi",
+                8 => "%rsi",
+                else => unreachable,
+            },
+            .r8 => switch (size) {
+                1 => "%r8b",
+                4 => "%r8d",
+                8 => "%r8",
+                else => unreachable,
+            },
+            .r9 => switch (size) {
+                1 => "%r9b",
+                4 => "%r9d",
+                8 => "%r9",
+                else => unreachable,
+            },
+            .r10 => switch (size) {
+                1 => "%r10b",
+                4 => "%r10d",
+                8 => "%r10",
+                else => unreachable,
+            },
+            .r11 => switch (size) {
+                1 => "%r11b",
+                4 => "%r11d",
+                8 => "%r11",
+                else => unreachable,
+            },
+            .r12 => switch (size) {
+                1 => "%r12b",
+                4 => "%r12d",
+                8 => "%r12",
+                else => unreachable,
+            },
+            .r13 => switch (size) {
+                1 => "%r13b",
+                4 => "%r13d",
+                8 => "%r13",
+                else => unreachable,
+            },
+            .r14 => switch (size) {
+                1 => "%r14b",
+                4 => "%r14d",
+                8 => "%r14",
+                else => unreachable,
+            },
+            .r15 => switch (size) {
+                1 => "%r15b",
+                4 => "%r15d",
+                8 => "%r15",
+                else => unreachable,
+            },
+            .stack_pointer => "%rsp",
+            .base_pointer => "%rbp",
+            else => unreachable,
+        };
+
+        try self.writer.writeAll(register_name);
+    }
+
     fn _writeOp(self: Helper, op: assembly.Operand, size: usize) Error!void {
         switch (op) {
             .imm => |i| try self.writer.print("${}", .{i}),
-            .reg => |register| {
-                if (register.xmmNumber()) |n| return self.writer.print("%xmm{}", .{n});
+            .reg => |register| try self._writeRegister(register, size),
+            .memory => |mem| {
+                if (mem.offset != 0) {
+                    try self.writer.print("{d}(", .{mem.offset});
+                } else {
+                    try self.writer.writeAll("(");
+                }
 
-                const register_name: []const u8 = switch (register) {
-                    .ax => switch (size) {
-                        1 => "%al",
-                        2 => "%ax",
-                        4 => "%eax",
-                        8 => "%rax",
-                        else => unreachable,
-                    },
-                    .cx => switch (size) {
-                        1 => "%cl",
-                        2 => "%cx",
-                        4 => "%ecx",
-                        8 => "%rcx",
-                        else => unreachable,
-                    },
-                    .dx => switch (size) {
-                        1 => "%dl",
-                        2 => "%dx",
-                        4 => "%edx",
-                        8 => "%rdx",
-                        else => unreachable,
-                    },
-                    .di => switch (size) {
-                        1 => "%dil",
-                        2 => "%di",
-                        4 => "%edi",
-                        8 => "%rdi",
-                        else => unreachable,
-                    },
-                    .si => switch (size) {
-                        1 => "%sil",
-                        2 => "%si",
-                        4 => "%esi",
-                        8 => "%rsi",
-                        else => unreachable,
-                    },
-                    .r8 => switch (size) {
-                        1 => "%r8b",
-                        4 => "%r8d",
-                        8 => "%r8",
-                        else => unreachable,
-                    },
-                    .r9 => switch (size) {
-                        1 => "%r9b",
-                        4 => "%r9d",
-                        8 => "%r9",
-                        else => unreachable,
-                    },
-                    .r10 => switch (size) {
-                        1 => "%r10b",
-                        4 => "%r10d",
-                        8 => "%r10",
-                        else => unreachable,
-                    },
-                    .r11 => switch (size) {
-                        1 => "%r11b",
-                        4 => "%r11d",
-                        8 => "%r11",
-                        else => unreachable,
-                    },
-                    .r12 => switch (size) {
-                        1 => "%r12b",
-                        4 => "%r12d",
-                        8 => "%r12",
-                        else => unreachable,
-                    },
-                    .r13 => switch (size) {
-                        1 => "%r13b",
-                        4 => "%r13d",
-                        8 => "%r13",
-                        else => unreachable,
-                    },
-                    .r14 => switch (size) {
-                        1 => "%r14b",
-                        4 => "%r14d",
-                        8 => "%r14",
-                        else => unreachable,
-                    },
-                    .r15 => switch (size) {
-                        1 => "%r15b",
-                        4 => "%r15d",
-                        8 => "%r15",
-                        else => unreachable,
-                    },
-                    .stack_pointer => "%rsp",
-                    else => unreachable,
-                };
-
-                try self.writer.writeAll(register_name);
+                try self._writeRegister(mem.reg, size);
+                try self.writer.writeAll(")");
             },
-            .stack => |offset| try self.writer.print("{}(%rbp)", .{offset}),
             .data => |data_name| try self.writer.print("{s}(%rip)", .{data_name.str}),
             .constant => |constant_name| {
                 const name_str = constant_name.str;
@@ -224,6 +236,11 @@ fn writeInstruction(instruction: assembly.Instruction, writer: *Writer, state: *
             try helper.name("mov");
             try helper.typeSuffix(mov.ty);
             try helper.ops(&.{ mov.src, mov.dst }, mov.ty);
+        },
+        .lea => |lea| {
+            try helper.name("leaq");
+            try helper.firstOp(lea.src, .quadword);
+            try helper.nextOp(lea.dst, .quadword);
         },
         .ret => {
             try writer.writeAll("    movq %rbp, %rsp\n");

@@ -33,7 +33,7 @@ fn cantHaveDoubleMemory(op: BinOp) bool {
     };
 }
 
-fn doubleMemoryReplacement(current: Instruction.Tag) Replacement {
+fn memoryOperandReplacement(current: Instruction.Tag) Replacement {
     var result = Replacement{};
 
     switch (current) {
@@ -43,6 +43,11 @@ fn doubleMemoryReplacement(current: Instruction.Tag) Replacement {
             // stupid
             result.add(emit.binary(.longword, .bit_and, .{ .imm = 0xff }, r11));
             result.add(emit.mov(.longword, r11, s.operand));
+        },
+        .lea => |lea| if (lea.src.isMemory()) {
+            const reg = scratch(lea.ty);
+            result.add(emit.lea(lea.ty, lea.src, reg));
+            result.add(emit.mov(lea.ty, reg, lea.dst));
         },
         .mov => |m| if (m.src.isMemory() and m.dst.isMemory()) {
             const reg = scratch(m.ty);
@@ -189,8 +194,8 @@ fn constantOperandReplacement(current: Instruction.Tag) Replacement {
     return result;
 }
 
-pub fn rewriteInvalidDoubleMemoryInstructions(function: *assembly.Function, state: *lib.State) assembly.Error!void {
-    return applyRewrites(function, state, doubleMemoryReplacement);
+pub fn rewriteInvalidMemoryInstructions(function: *assembly.Function, state: *lib.State) assembly.Error!void {
+    return applyRewrites(function, state, memoryOperandReplacement);
 }
 
 pub fn rewriteInvalidFloatMemoryDst(function: *assembly.Function, state: *lib.State) assembly.Error!void {

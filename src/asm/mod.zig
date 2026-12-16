@@ -109,13 +109,17 @@ pub const Operand = union(enum) {
     imm: i64,
     reg: Register,
     pseudo: lib.Identifier,
-    stack: i32,
     data: lib.Identifier,
     constant: lib.Identifier,
+    memory: struct { reg: Register, offset: i32 },
+
+    pub fn stack(offset: i32) Operand {
+        return .{ .memory = .{ .reg = .base_pointer, .offset = offset } };
+    }
 
     pub fn isMemory(self: Operand) bool {
         return switch (self) {
-            .stack, .data, .constant => true,
+            .memory, .data, .constant => true,
             else => false,
         };
     }
@@ -152,6 +156,7 @@ pub const Register = enum {
     xmm14,
     xmm15,
     stack_pointer,
+    base_pointer,
 
     pub fn xmmNumber(self: Register) ?u8 {
         return switch (self) {
@@ -269,6 +274,7 @@ pub const CondCode = enum {
 
 pub const Instruction = struct {
     pub const Tag = union(enum) {
+        lea: struct { ty: Type, src: Operand, dst: Operand },
         mov: struct { ty: Type, src: Operand, dst: Operand },
         movsx: struct { src: Operand, dst: Operand },
         movzx: struct { src: Operand, dst: Operand },

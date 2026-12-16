@@ -25,6 +25,10 @@ pub const Replacement = struct {
 };
 
 pub const emit = struct {
+    pub fn lea(ty: Type, src: Operand, dst: Operand) Instruction.Tag {
+        return .{ .lea = .{ .ty = ty, .src = src, .dst = dst } };
+    }
+
     pub fn mov(ty: Type, src: Operand, dst: Operand) Instruction.Tag {
         return .{ .mov = .{ .ty = ty, .src = src, .dst = dst } };
     }
@@ -98,7 +102,7 @@ pub const Stage = struct {
 
 pub const stages = [_]Stage{
     .{ .name = "replace pseudoregisters", .run = stack.replacePseudoregisters },
-    .{ .name = "rewrite invalid double memory instructions", .run = operands.rewriteInvalidDoubleMemoryInstructions },
+    .{ .name = "rewrite invalid memory operands", .run = operands.rewriteInvalidMemoryInstructions },
     .{ .name = "rewrite invalid float memory dst", .run = operands.rewriteInvalidFloatMemoryDst },
     .{ .name = "rewrite invalid imul memory dst", .run = operands.rewriteInvalidImulMemoryDst },
     .{ .name = "rewrite invalid constant operands", .run = operands.rewriteInvalidConstantOperands },

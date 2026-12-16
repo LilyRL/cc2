@@ -37,6 +37,10 @@ pub const Instructions = struct {
         });
     }
 
+    pub fn lea(self: *Self, ty: Type, src: Operand, dst: Operand) Error!void {
+        try self.addTag(.{ .lea = .{ .ty = ty, .src = src, .dst = dst } });
+    }
+
     pub fn mov(self: *Self, ty: Type, src: Operand, dst: Operand) Error!void {
         try self.addTag(.{ .mov = .{ .ty = ty, .src = src, .dst = dst } });
     }

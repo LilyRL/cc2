@@ -32,6 +32,14 @@ pub fn next(self: *Self) ?Token {
     return token;
 }
 
+pub fn advance(self: *Self) void {
+    if (self.i < self.tokens.len) {
+        self.i += 1;
+    } else {
+        @panic("attempted to advance past end of tokens");
+    }
+}
+
 pub fn peek(self: *Self) ?Token {
     if (self.i >= self.tokens.len) return null;
     return self.tokens[self.i];

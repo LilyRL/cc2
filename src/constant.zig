@@ -187,4 +187,17 @@ pub const Constant = union(Constant.Type) {
             .double => self.double < 0.0,
         };
     }
+
+    /// does this constant compare equal to a null ptr, and thusly is it able to be compared to a null ptr without a compiler error.
+    /// true for integers equal to zero
+    pub fn isNullPtr(self: Constant) bool {
+        return switch (self) {
+            .int => self.int == 0,
+            .uint => self.uint == 0,
+            .long => self.long == 0,
+            .ulong => self.ulong == 0,
+            .float => false,
+            .double => false,
+        };
+    }
 };

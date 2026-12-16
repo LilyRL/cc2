@@ -138,6 +138,10 @@ pub const Environment = struct {
                 const output_type = self.state.symbols.get(dst).?.ty;
                 try self.variables.put(dst, src.cast(output_type.toConstantType()));
             },
+            .get_addr, .load, .store => {
+                try self.addDiagnostic("pointer operations are not supported in constant expressions", instruction.span);
+                return Error.Invalid;
+            },
             .label, .comment => {},
         }
 

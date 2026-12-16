@@ -86,6 +86,23 @@ pub const BinaryOperator = enum {
     ge,
     assign,
 
+    pub fn supportsType(self: BinaryOperator, lhs: *Expr, rhs: *Expr) bool {
+        return switch (self) {
+            .add, .sub => (lhs.ty.isPointer() or lhs.ty.isArithmetic()) and rhs.ty.isArithmetic(),
+            .mul, .div => lhs.ty.isArithmetic() and rhs.ty.isArithmetic(),
+            .mod => lhs.ty.isArithmetic() and rhs.ty.isArithmetic() and !lhs.ty.isFloatingPoint() and !rhs.ty.isFloatingPoint(),
+            .shl, .shr, .bit_and, .bit_or, .bit_xor => lhs.ty.isInteger() and rhs.ty.isInteger(),
+            .@"and", .@"or" => lhs.ty.isArithmetic() and rhs.ty.isArithmetic(),
+            .eq, .ne => {
+                const can_be_compared_normally = (lhs.ty.isArithmetic() and rhs.ty.isArithmetic()) or lhs.ty.eql(rhs.ty);
+                const is_comparison_to_null_ptr = if (lhs.ty.isPointer()) rhs.isEqToNullPointer() else if (rhs.ty.isPointer()) lhs.isEqToNullPointer() else false;
+                return can_be_compared_normally or is_comparison_to_null_ptr;
+            },
+            .lt, .le, .gt, .ge => lhs.ty.isArithmetic() and rhs.ty.isArithmetic(), // TODO: chapter 15
+            .assign => lhs.ty.isArithmetic() == rhs.ty.isArithmetic() and lhs.ty.isPointer() == rhs.ty.isPointer(),
+        };
+    }
+
     pub fn isBitwise(self: BinaryOperator) bool {
         return switch (self) {
             .shl, .shr, .bit_and, .bit_or, .bit_xor => true,
@@ -150,6 +167,8 @@ pub const Expr = struct {
         variable: Identifier,
         literal: Constant,
         cast: struct { target_type: Type, expr: *Expr },
+        deref: *Expr,
+        addr_of: *Expr,
         unary: struct { op: UnaryOperator, expr: *Expr },
         binary: struct { op: BinaryOperator, lhs: *Expr, rhs: *Expr },
         assignment: struct { target: *Expr, value: *Expr },
@@ -159,6 +178,47 @@ pub const Expr = struct {
         call: struct { name: Identifier, args: []*Expr },
         builtin: struct { builtin: lib.Builtin, args: []*Expr },
     };
+
+    /// true constants where Constant.isNullPtr() == true
+    pub fn isEqToNullPointer(self: *Expr) bool {
+        return switch (self.tag) {
+            .literal => |c| c.isNullPtr(),
+            else => false,
+        };
+    }
+
+    pub fn commonType(a: *Expr, b: *Expr) ?lib.Type {
+        if (a.ty.eql(b.ty)) {
+            return a.ty;
+        }
+
+        if (a.ty.isPointer() or b.ty.isPointer()) {
+            if (a.isEqToNullPointer()) {
+                return b.ty;
+            } else if (b.isEqToNullPointer()) {
+                return a.ty;
+            } else {
+                return null;
+            }
+        } else {
+            if (a.ty == .double or b.ty == .double) {
+                return .double;
+            } else if (a.ty == .float or b.ty == .float) {
+                return .float;
+            } else if (a.ty.sizeBytes() == b.ty.sizeBytes()) {
+                return if (a.ty.isSignedInteger()) b.ty else a.ty;
+            } else {
+                return if (a.ty.sizeBytes() > b.ty.sizeBytes()) a.ty else b.ty;
+            }
+        }
+    }
+
+    pub fn canCastTo(self: *Expr, target_type: Type) bool {
+        if (self.ty.eql(target_type)) return true;
+        if (self.ty.isArithmetic() and target_type.isArithmetic()) return true;
+        if (self.ty.isPointerOrInteger() and target_type.isPointerOrInteger()) return true;
+        return false;
+    }
 };
 
 pub const Block = []BlockItem;
@@ -302,6 +362,14 @@ pub const Formatter = struct {
         switch (expr.tag) {
             .variable => |i| try writer.print("ident({s})", .{i.str}),
             .literal => |c| try formatConstant(c, writer),
+            .deref => |d| {
+                try writer.writeAll("*");
+                try self.formatExpression(d, writer);
+            },
+            .addr_of => |a| {
+                try writer.writeAll("&");
+                try self.formatExpression(a, writer);
+            },
             .cast => |c| {
                 try writer.writeAll("(");
                 try self.formatExpression(c.expr, writer);
@@ -417,6 +485,7 @@ pub const Formatter = struct {
             .ulong => "ulong",
             .float => "float",
             .double => "double",
+            .pointer => "pointer",
             .function => "function",
         });
     }

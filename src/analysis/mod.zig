@@ -156,6 +156,8 @@ fn processExpr(T: type, expr: *lib.ast.Expr, state: T, f: *const fn (*lib.ast.Ex
         },
         .call => |c| for (c.args) |arg| try processExpr(T, arg, new_state, f),
         .builtin => |b| for (b.args) |arg| try processExpr(T, arg, new_state, f),
+        .addr_of => |a| try processExpr(T, a, new_state, f),
+        .deref => |d| try processExpr(T, d, new_state, f),
     }
 }
 
@@ -412,25 +414,25 @@ pub fn checkForInvalidLValues(program: *lib.ast.Program, compiler_state: *lib.St
         const Self = @This();
         fn run(expr: *lib.ast.Expr, state: Self) Error!Self {
             switch (expr.tag) {
-                .assignment => |a| {
-                    switch (a.target.tag) {
-                        .variable => {
-                            // tick!
-                        },
-                        else => try state.diagnostics.addMessage(.analysis, "invalid lvalue", expr.span),
-                    }
+                .assignment => |a| try state.check(a.target),
+                .prefix, .postfix => |p| try state.check(p.target),
+                .addr_of => |e| try state.check(e),
+                else => {},
+            }
 
-                    return state;
-                },
-                .prefix, .postfix => |p| {
-                    switch (p.target.tag) {
-                        .variable => {},
-                        else => try state.diagnostics.addMessage(.analysis, "invalid lvalue", p.target.span),
-                    }
+            return state;
+        }
 
-                    return state;
-                },
-                else => return state,
+        fn check(self: Self, expr: *lib.ast.Expr) Error!void {
+            if (!isLValue(expr)) {
+                try self.diagnostics.addMessage(.analysis, "invalid lvalue", expr.span);
+            }
+        }
+
+        fn isLValue(expr: *lib.ast.Expr) bool {
+            switch (expr.tag) {
+                .variable, .deref => return true,
+                else => return false,
             }
         }
     };

@@ -273,7 +273,7 @@ fn checkStmt(stmt: *ast.Stmt, state: State, function_return_type: lib.Type) Erro
         .expr => |e| try checkExpr(e, state),
         .@"return" => |e| {
             try checkExpr(e, state);
-            try convertTo(e, function_return_type, state.arena);
+            try convertByAssignment(e, function_return_type, state.arena, state.diagnostics);
         },
         .label => |l| try checkStmt(l.stmt, state, function_return_type),
         .case => |c| {
@@ -336,6 +336,9 @@ fn checkExpr(expr: *ast.Expr, state: State) Error!void {
         .literal => |l| expr.ty = l.ty(),
         .cast => |c| {
             try checkExpr(c.expr, state);
+            if (!c.expr.canCastTo(c.target_type)) {
+                try state.diagnostics.failWith(.typecheck, "invalid cast target", expr.span);
+            }
             expr.ty = c.target_type;
         },
         .unary => |u| {
@@ -353,6 +356,17 @@ fn checkExpr(expr: *ast.Expr, state: State) Error!void {
         .binary => |b| {
             try checkExpr(b.lhs, state);
             try checkExpr(b.rhs, state);
+
+            if (!b.op.supportsType(b.lhs, b.rhs)) {
+                try state.diagnostics.failWith(
+                    .typecheck,
+                    try state.arena.print(
+                        "operator '{s}' does not support types {s} and {s}",
+                        .{ @tagName(b.op), @tagName(b.lhs.ty), @tagName(b.rhs.ty) },
+                    ),
+                    expr.span,
+                );
+            }
 
             const is_float = b.lhs.ty.isFloatingPoint() or b.rhs.ty.isFloatingPoint();
 
@@ -374,7 +388,10 @@ fn checkExpr(expr: *ast.Expr, state: State) Error!void {
                 return;
             }
 
-            const common_type = b.lhs.ty.common(b.rhs.ty);
+            const common_type = b.lhs.commonType(b.rhs) orelse {
+                try state.diagnostics.addMessage(.typecheck, "incompatible types. cannot be converted implicitly", expr.span);
+                return Error.Invalid;
+            };
 
             try convertTo(b.lhs, common_type, state.arena);
             try convertTo(b.rhs, common_type, state.arena);
@@ -384,6 +401,18 @@ fn checkExpr(expr: *ast.Expr, state: State) Error!void {
             } else {
                 expr.ty = common_type;
             }
+        },
+        .deref => |inner_expr| {
+            try checkExpr(inner_expr, state);
+            switch (inner_expr.ty) {
+                .pointer => |inner_ty| expr.ty = inner_ty.*,
+                else => try state.diagnostics.failWith(.typecheck, "cannot dereference non-pointer type", expr.span),
+            }
+        },
+        .addr_of => |inner_expr| {
+            try checkExpr(inner_expr, state);
+            const new_type = lib.types.Type{ .pointer = try lib.utils.new(state.arena, inner_expr.ty) };
+            expr.ty = new_type;
         },
         .prefix, .postfix => |p| {
             try checkExpr(p.target, state);
@@ -395,7 +424,10 @@ fn checkExpr(expr: *ast.Expr, state: State) Error!void {
             try checkExpr(c.if_false, state);
 
             if (c.if_true.ty.notEql(c.if_false.ty)) {
-                const common_type = c.if_true.ty.common(c.if_false.ty);
+                const common_type = c.if_true.commonType(c.if_false) orelse {
+                    try state.diagnostics.addMessage(.typecheck, "incompatible types. cannot be converted implicitly", expr.span);
+                    return Error.Invalid;
+                };
                 try convertTo(c.if_true, common_type, state.arena);
                 try convertTo(c.if_false, common_type, state.arena);
                 expr.ty = common_type;
@@ -406,7 +438,7 @@ fn checkExpr(expr: *ast.Expr, state: State) Error!void {
         .assignment => |a| {
             try checkExpr(a.target, state);
             try checkExpr(a.value, state);
-            try convertTo(a.value, a.target.ty, state.arena);
+            try convertByAssignment(a.value, a.target.ty, state.arena, state.diagnostics);
             expr.ty = a.target.ty;
         },
         .call => |c| {
@@ -471,16 +503,23 @@ fn checkExpr(expr: *ast.Expr, state: State) Error!void {
 
 // this function is pretty confusing, but it just wraps an expression in a cast, if nessecary.
 // i managed to make it less confusing than the old rust version though, so hooray for me
-fn convertTo(expr: *ast.Expr, ty: lib.Type, arena: std.mem.Allocator) Error!void {
-    if (expr.ty.eql(ty)) return;
+fn convertTo(expr: *ast.Expr, target: lib.Type, arena: std.mem.Allocator) Error!void {
+    if (expr.ty.eql(target)) return;
 
     const old = try arena.create(ast.Expr);
     old.* = expr.*;
     const new = ast.Expr{
         .span = expr.span,
-        .tag = .{ .cast = .{ .target_type = ty, .expr = old } },
-        .ty = ty,
+        .tag = .{ .cast = .{ .target_type = target, .expr = old } },
+        .ty = target,
     };
 
     expr.* = new;
+}
+
+fn convertByAssignment(expr: *ast.Expr, target: lib.Type, arena: std.mem.Allocator, diagnostics: *lib.Diagnostics) Error!void {
+    if (expr.ty.eql(target)) return;
+    if (expr.ty.isArithmetic() and target.isArithmetic()) return convertTo(expr, target, arena);
+    if (expr.isEqToNullPointer() and target.isPointer()) return convertTo(expr, target, arena);
+    try diagnostics.failWith(.typecheck, "cannot convert type for assignment", expr.span);
 }

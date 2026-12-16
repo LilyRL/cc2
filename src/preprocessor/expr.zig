@@ -175,7 +175,7 @@ pub const Parser = struct {
             const precedence = binopPrecedence(op);
             if (precedence < min_precedence) break;
 
-            _ = self.tokens.next();
+            self.tokens.advance();
             const rhs = try self.parseBinary(precedence + 1);
 
             lhs = try self.newExpr(
@@ -198,7 +198,7 @@ pub const Parser = struct {
             };
 
             if (op) |unary_op| {
-                _ = self.tokens.next();
+                self.tokens.advance();
                 const operand = try self.parseUnary();
                 return self.newExpr(
                     .{ .unary = .{ .op = unary_op, .expr = operand } },

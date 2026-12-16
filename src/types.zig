@@ -7,6 +7,7 @@ pub const Type = union(enum) {
     ulong,
     float,
     double,
+    pointer: *Type,
     function: *FunctionType,
 
     pub fn toConstantType(self: Type) lib.Constant.Type {
@@ -17,6 +18,7 @@ pub const Type = union(enum) {
             .ulong => .ulong,
             .float => .float,
             .double => .double,
+            .pointer => .ulong,
             .function => @panic("attempted to convert function type to constant type"),
         };
     }
@@ -57,6 +59,7 @@ pub const Type = union(enum) {
             .ulong => 8,
             .float => 4,
             .double => 8,
+            .pointer => 8,
             .function => @panic("attempted to get size of function type"),
         };
     }
@@ -65,6 +68,7 @@ pub const Type = union(enum) {
         return switch (self) {
             .int, .uint, .float => 4,
             .long, .ulong, .double => 8,
+            .pointer => 8,
             .function => @panic("attempted to get alignment of function type"),
         };
     }
@@ -77,6 +81,10 @@ pub const Type = union(enum) {
             .ulong => other == .ulong,
             .float => other == .float,
             .double => other == .double,
+            .pointer => switch (other) {
+                .pointer => self.pointer.eql(other.pointer.*),
+                else => false,
+            },
             .function => switch (other) {
                 .function => self.function.eql(other.function),
                 else => false,
@@ -88,28 +96,33 @@ pub const Type = union(enum) {
         return !self.eql(other);
     }
 
-    pub fn common(a: Type, b: Type) Type {
-        if (a.eql(b)) {
-            return a;
-        } else if (a == .double or b == .double) {
-            return .double;
-        } else if (a == .float or b == .float) {
-            return .float;
-        } else if (a.sizeBytes() == b.sizeBytes()) {
-            return if (a.isSignedInteger()) b else a;
-        } else {
-            return if (a.sizeBytes() > b.sizeBytes()) a else b;
-        }
-    }
-
     pub fn toAsmType(self: Type) lib.assembly.Type {
         return switch (self) {
             .int, .uint => .longword,
             .long, .ulong => .quadword,
             .float => .single,
             .double => .double,
+            .pointer => .quadword,
             .function => @panic("attempted to convert function type to assembly.Type"),
         };
+    }
+
+    pub fn isArithmetic(self: Type) bool {
+        return switch (self) {
+            .int, .long, .uint, .ulong, .float, .double => true,
+            else => false,
+        };
+    }
+
+    pub fn isPointer(self: Type) bool {
+        return switch (self) {
+            .pointer => true,
+            else => false,
+        };
+    }
+
+    pub fn isPointerOrInteger(self: Type) bool {
+        return self.isPointer() or self.isInteger();
     }
 };
 pub const StorageClass = enum { static, @"extern", none };

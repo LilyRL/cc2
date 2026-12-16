@@ -130,6 +130,9 @@ pub const Instruction = struct {
         truncate: SrcDst,
         zero_extend: SrcDst,
         convert: SrcDst,
+        get_addr: SrcDst,
+        load: SrcDst,
+        store: SrcDst,
     };
 
     tag: Tag,
@@ -203,6 +206,18 @@ const Instructions = struct {
 
     fn copy(self: *Instructions, src: Value, dst: Value) lib.AllocError!void {
         try self.addTag(.{ .copy = .{ .src = src, .dst = dst } });
+    }
+
+    fn store(self: *Instructions, src: Value, dst: Value) lib.AllocError!void {
+        try self.addTag(.{ .store = .{ .src = src, .dst = dst } });
+    }
+
+    fn load(self: *Instructions, src: Value, dst: Value) lib.AllocError!void {
+        try self.addTag(.{ .load = .{ .src = src, .dst = dst } });
+    }
+
+    fn getAddr(self: *Instructions, src: Value, dst: Value) lib.AllocError!void {
+        try self.addTag(.{ .get_addr = .{ .src = src, .dst = dst } });
     }
 
     fn jmp(self: *Instructions, target: lib.Identifier) lib.AllocError!void {
@@ -283,6 +298,7 @@ pub fn lowerProgram(program: *const lib.ast.Program, state: *lib.State) Error!Pr
                 .ulong => .{ .ulong = 0 },
                 .float => .{ .float = 0 },
                 .double => .{ .double = 0 },
+                .pointer => .{ .ulong = 0 },
                 .function => unreachable,
             },
             .none => continue,
@@ -314,7 +330,7 @@ pub fn evaluateConstantExpression(
     defer instructions.list.deinit(state.gpa);
     defer instructions.deinit();
 
-    const result = try lowerExpr(expr, &instructions, state);
+    const result = try lowerExprAndConvert(expr, &instructions, state);
     try instructions.pushSpan(expr.span);
     try instructions.ret(result);
 
@@ -406,26 +422,53 @@ fn lowerBlockItem(block_item: lib.ast.BlockItem, instructions: *Instructions, st
 const true_value: Value = .{ .constant = .{ .int = 1 } };
 const false_value: Value = .{ .constant = .{ .int = 0 } };
 
-fn lowerExpr(expr: *lib.ast.Expr, instructions: *Instructions, state: *lib.State) Error!Value {
+const ExprResult = union(enum) { plain: Value, deref: Value };
+
+fn lowerExprAndConvert(expr: *lib.ast.Expr, instructions: *Instructions, state: *lib.State) Error!Value {
+    const result = try lowerExpr(expr, instructions, state);
+    return switch (result) {
+        .plain => |value| value,
+        .deref => |value| {
+            const dst = try instructions.createTemporary("deref", expr.ty);
+            try instructions.load(value, dst);
+            return dst;
+        },
+    };
+}
+
+fn lowerExpr(expr: *lib.ast.Expr, instructions: *Instructions, state: *lib.State) Error!ExprResult {
     try instructions.pushSpan(expr.span);
     defer instructions.popSpan();
 
+    const plain = struct {
+        fn plain(value: Value) ExprResult {
+            return .{ .plain = value };
+        }
+    }.plain;
+
     switch (expr.tag) {
         .assignment => |a| {
-            std.debug.assert(a.target.tag == .variable);
+            const lval = try lowerExpr(a.target, instructions, state);
+            const rval = try lowerExprAndConvert(a.value, instructions, state);
 
-            const v: Value = .{ .variable = a.target.tag.variable };
-            const result = try lowerExpr(a.value, instructions, state);
-            try instructions.copy(result, v);
-            return v;
+            switch (lval) {
+                .plain => |value| {
+                    try instructions.copy(rval, value);
+                    return lval;
+                },
+                .deref => |value| {
+                    try instructions.store(rval, value);
+                    return plain(rval);
+                },
+            }
         },
-        .variable => |v| return .{ .variable = v },
-        .literal => |c| return .{ .constant = c },
+        .variable => |v| return plain(.{ .variable = v }),
+        .literal => |c| return plain(.{ .constant = c }),
         .unary => |u| {
             const dst = try instructions.createTemporary(u.op.name(), expr.ty);
-            const src = try lowerExpr(u.expr, instructions, state);
+            const src = try lowerExprAndConvert(u.expr, instructions, state);
             try instructions.unary(u.op, src, dst);
-            return dst;
+            return plain(dst);
         },
         .binary => |b| {
             if (b.op.isLogical()) {
@@ -437,10 +480,10 @@ fn lowerExpr(expr: *lib.ast.Expr, instructions: *Instructions, state: *lib.State
                         const end_label = try state.identifiers.random("and_end");
                         const dst = try instructions.createTemporary("and_result", .int);
 
-                        const lhs = try lowerExpr(b.lhs, instructions, state);
+                        const lhs = try lowerExprAndConvert(b.lhs, instructions, state);
                         try instructions.jz(lhs, false_label);
 
-                        const rhs = try lowerExpr(b.rhs, instructions, state);
+                        const rhs = try lowerExprAndConvert(b.rhs, instructions, state);
                         try instructions.jz(rhs, false_label);
 
                         // if everything falls through then its true
@@ -451,17 +494,17 @@ fn lowerExpr(expr: *lib.ast.Expr, instructions: *Instructions, state: *lib.State
                         try instructions.copy(false_value, dst);
                         try instructions.label(end_label);
 
-                        return dst;
+                        return plain(dst);
                     },
                     .@"or" => {
                         const true_label = try state.identifiers.random("or_true");
                         const end_label = try state.identifiers.random("or_end");
                         const dst = try instructions.createTemporary("or_result", .int);
 
-                        const lhs = try lowerExpr(b.lhs, instructions, state);
+                        const lhs = try lowerExprAndConvert(b.lhs, instructions, state);
                         try instructions.jnz(lhs, true_label);
 
-                        const rhs = try lowerExpr(b.rhs, instructions, state);
+                        const rhs = try lowerExprAndConvert(b.rhs, instructions, state);
                         try instructions.jnz(rhs, true_label);
 
                         // if everything falls through then its false
@@ -472,35 +515,31 @@ fn lowerExpr(expr: *lib.ast.Expr, instructions: *Instructions, state: *lib.State
                         try instructions.copy(true_value, dst);
                         try instructions.label(end_label);
 
-                        return dst;
+                        return plain(dst);
                     },
                     else => unreachable,
                 }
             } else {
                 const dst = try instructions.createTemporary(b.op.name(), expr.ty);
-                const lhs = try lowerExpr(b.lhs, instructions, state);
-                const rhs = try lowerExpr(b.rhs, instructions, state);
+                const lhs = try lowerExprAndConvert(b.lhs, instructions, state);
+                const rhs = try lowerExprAndConvert(b.rhs, instructions, state);
                 try instructions.binary(.fromAst(b.op), lhs, rhs, dst);
-                return dst;
+                return plain(dst);
             }
         },
         .prefix => |p| {
-            std.debug.assert(p.target.tag == .variable);
-
-            const target = try lowerExpr(p.target, instructions, state);
+            const target = try lowerExprAndConvert(p.target, instructions, state);
             try instructions.binary(
                 .fromIncDec(p.op),
                 target,
                 .{ .constant = lib.Constant.fromInt(1, p.target.ty.toConstantType()) },
                 target,
             );
-            return target;
+            return plain(target);
         },
         .postfix => |p| {
-            std.debug.assert(p.target.tag == .variable);
-
             const old_value = try instructions.createTemporary("postfix_old_value", expr.ty);
-            const target = try lowerExpr(p.target, instructions, state);
+            const target = try lowerExprAndConvert(p.target, instructions, state);
             try instructions.copy(target, old_value);
             try instructions.binary(
                 .fromIncDec(p.op),
@@ -509,41 +548,41 @@ fn lowerExpr(expr: *lib.ast.Expr, instructions: *Instructions, state: *lib.State
                 target,
             );
 
-            return old_value;
+            return plain(old_value);
         },
         .conditional => |c| {
             const else_label = try state.identifiers.random("conditional_else");
             const end_label = try state.identifiers.random("conditional_end");
             const result = try instructions.createTemporary("conditional_result", expr.ty);
 
-            const cond = try lowerExpr(c.cond, instructions, state);
+            const cond = try lowerExprAndConvert(c.cond, instructions, state);
             try instructions.jz(cond, else_label);
 
-            const if_true = try lowerExpr(c.if_true, instructions, state);
+            const if_true = try lowerExprAndConvert(c.if_true, instructions, state);
             try instructions.copy(if_true, result);
             try instructions.jmp(end_label);
 
             try instructions.label(else_label);
-            const if_false = try lowerExpr(c.if_false, instructions, state);
+            const if_false = try lowerExprAndConvert(c.if_false, instructions, state);
             try instructions.copy(if_false, result);
 
             try instructions.label(end_label);
-            return result;
+            return plain(result);
         },
         .call => |c| {
             var args = try state.arena.alloc(Value, c.args.len);
             for (c.args, 0..) |arg, i| {
-                args[i] = try lowerExpr(arg, instructions, state);
+                args[i] = try lowerExprAndConvert(arg, instructions, state);
             }
 
             const return_type = state.symbols.get(c.name).?.ty.function.*.return_type;
             const result = try instructions.createTemporarySuffix(c.name.str, "result", return_type);
 
             try instructions.call(c.name, args, result);
-            return result;
+            return plain(result);
         },
         .cast => |c| {
-            const result = try lowerExpr(c.expr, instructions, state);
+            const result = try lowerExprAndConvert(c.expr, instructions, state);
             const src_ty = c.expr.ty;
             const target_ty = c.target_type;
 
@@ -551,7 +590,7 @@ fn lowerExpr(expr: *lib.ast.Expr, instructions: *Instructions, state: *lib.State
             const target_size = target_ty.sizeBytes();
 
             if (target_ty.eql(src_ty)) {
-                return result;
+                return plain(result);
             }
 
             const dst = try instructions.createTemporary("cast_tmp", c.target_type);
@@ -570,7 +609,24 @@ fn lowerExpr(expr: *lib.ast.Expr, instructions: *Instructions, state: *lib.State
                 }
             }
 
-            return dst;
+            return plain(dst);
+        },
+        .addr_of => |inner| {
+            const res = try lowerExpr(inner, instructions, state);
+            switch (res) {
+                .plain => |obj| {
+                    const dst = try instructions.createTemporary("addr_of_dst", expr.ty);
+                    try instructions.getAddr(obj, dst);
+                    return plain(dst);
+                },
+                .deref => |ptr| {
+                    return plain(ptr);
+                },
+            }
+        },
+        .deref => |inner| {
+            const result = try lowerExprAndConvert(inner, instructions, state);
+            return .{ .deref = result };
         },
         .builtin => unreachable, // removed during analysis
     }
@@ -584,12 +640,12 @@ fn lowerStmt(stmt: *lib.ast.Stmt, instructions: *Instructions, state: *lib.State
 
     switch (stmt.tag) {
         .@"return" => |e| {
-            const dst = try lowerExpr(e, instructions, state);
+            const dst = try lowerExprAndConvert(e, instructions, state);
             try instructions.ret(dst);
         },
         .expr => |e| _ = try lowerExpr(e, instructions, state),
         .@"if" => |i| {
-            const cond = try lowerExpr(i.cond, instructions, state);
+            const cond = try lowerExprAndConvert(i.cond, instructions, state);
             const end_label = try state.identifiers.random("if_end");
 
             if (i.if_false) |if_false| {
@@ -614,7 +670,7 @@ fn lowerStmt(stmt: *lib.ast.Stmt, instructions: *Instructions, state: *lib.State
             try instructions.label(start_label);
             try lowerStmt(w.body, instructions, state);
             try instructions.label(continue_label);
-            const result = try lowerExpr(w.cond, instructions, state);
+            const result = try lowerExprAndConvert(w.cond, instructions, state);
             try instructions.jnz(result, start_label);
             try instructions.label(break_label);
         },
@@ -623,7 +679,7 @@ fn lowerStmt(stmt: *lib.ast.Stmt, instructions: *Instructions, state: *lib.State
             const break_label = try state.identifiers.addSuffix(w.label.str, "break");
 
             try instructions.label(continue_label);
-            const result = try lowerExpr(w.cond, instructions, state);
+            const result = try lowerExprAndConvert(w.cond, instructions, state);
             try instructions.jz(result, break_label);
             try lowerStmt(w.body, instructions, state);
             try instructions.jmp(continue_label);
@@ -648,7 +704,7 @@ fn lowerStmt(stmt: *lib.ast.Stmt, instructions: *Instructions, state: *lib.State
 
             if (f.cond) |condition| {
                 try instructions.comment("for loop condition");
-                const result = try lowerExpr(condition, instructions, state);
+                const result = try lowerExprAndConvert(condition, instructions, state);
                 try instructions.jz(result, break_label);
             } else {
                 try instructions.comment("no for loop condition");
@@ -693,7 +749,7 @@ fn lowerStmt(stmt: *lib.ast.Stmt, instructions: *Instructions, state: *lib.State
         },
         // TODO: binary search? jump list indexing if they are tightly packed? some fun to be had no doubt
         .@"switch" => |s| {
-            const result = try lowerExpr(s.value, instructions, state);
+            const result = try lowerExprAndConvert(s.value, instructions, state);
             const is_equal = try instructions.createTemporary("switch_case_is_equal", .int);
             const break_label = try state.identifiers.addSuffix(s.label.str, "break");
 
@@ -722,7 +778,7 @@ fn lowerVariable(variable: lib.ast.VariableDeclaration, instructions: *Instructi
             try instructions.pushSpan(variable.span);
             defer instructions.popSpan();
 
-            const out = try lowerExpr(init, instructions, state);
+            const out = try lowerExprAndConvert(init, instructions, state);
             try instructions.copy(out, .{ .variable = variable.name });
         }
     }

@@ -34,6 +34,16 @@ const Library = struct {
     ty: enum { c, assembly },
 };
 
+const SingleTestPayload = struct {
+    path: []const u8,
+    expected_result: u8,
+    expected_stdout: []const u8,
+    should_fail: Test.ShouldFail,
+    requires_mathlib: bool,
+    libraries: []const []const u8,
+    stage: Stage,
+};
+
 const ThreadPool = struct {
     tests: []const Test,
     stage: Stage,
@@ -42,6 +52,7 @@ const ThreadPool = struct {
     failures_mutex: std.Io.Mutex = .init,
     gpa: std.mem.Allocator,
     io: std.Io,
+    exe_path: []const u8 = "",
 
     const Failiure = struct { i: usize, code: TestRunError };
 
@@ -78,7 +89,7 @@ const ThreadPool = struct {
             const i = self.next.fetchAdd(1, .monotonic);
             if (i >= self.tests.len) return;
 
-            self.runTest(arena.allocator(), self.tests[i]) catch |err| {
+            self.runTestIsolated(arena.allocator(), self.tests[i]) catch |err| {
                 self.failures_mutex.lockUncancelable(self.io);
                 defer self.failures_mutex.unlock(self.io);
                 const failiure: Failiure = .{ .code = err, .i = i };
@@ -97,7 +108,52 @@ const ThreadPool = struct {
         WrongStdout,
         UnexpectedStderr,
         OutOfMemory,
+        TestPanicked,
+        TestProcessError,
     } || std.process.RunError;
+
+    fn runTestIsolated(self: *ThreadPool, arena: std.mem.Allocator, case: Test) TestRunError!void {
+        const libraries = try arena.alloc([]const u8, case.required_libraries.len);
+        for (case.required_libraries, 0..) |library, j| {
+            libraries[j] = library.path;
+        }
+
+        const payload: SingleTestPayload = .{
+            .path = case.path,
+            .expected_result = case.expected_result,
+            .expected_stdout = case.expected_stdout,
+            .should_fail = case.should_fail,
+            .requires_mathlib = case.requires_mathlib,
+            .libraries = libraries,
+            .stage = self.stage,
+        };
+        const payload_json = try std.json.Stringify.valueAlloc(arena, payload, .{});
+        const argv = [_][]const u8{ self.exe_path, "--_execute-single-test", payload_json };
+
+        const output_path = try arena.print("{s}.output", .{case.path});
+        defer std.Io.Dir.cwd().deleteFile(self.io, output_path) catch {};
+        const assembly_path = try arena.print("{s}.s", .{case.path});
+        defer std.Io.Dir.cwd().deleteFile(self.io, assembly_path) catch {};
+
+        const result = std.process.run(self.gpa, self.io, .{
+            .argv = &argv,
+            .stdout_limit = .limited(64 * 1024),
+            .stderr_limit = .limited(64 * 1024),
+        }) catch |err| switch (err) {
+            error.StreamTooLong => return error.TestPanicked,
+            else => return err,
+        };
+        defer self.gpa.free(result.stdout);
+        defer self.gpa.free(result.stderr);
+
+        switch (result.term) {
+            .exited => |code| {
+                if (code == 0) return;
+                return exitCodeToError(code);
+            },
+            else => return error.TestPanicked,
+        }
+    }
 
     fn runTest(self: *ThreadPool, arena: std.mem.Allocator, case: Test) TestRunError!void {
         var args = lib.CompilerArgs{};
@@ -174,6 +230,78 @@ const ThreadPool = struct {
     }
 };
 
+fn errorToExitCode(err: ThreadPool.TestRunError) u8 {
+    return switch (err) {
+        error.ExpectedCompileFailure => 1,
+        error.UnexpectedCompileFailure => 2,
+        error.ProgramDidNotExit => 3,
+        error.WrongExitCode => 4,
+        error.WrongStdout => 5,
+        error.UnexpectedStderr => 6,
+        error.OutOfMemory => 7,
+        error.TestPanicked => 8,
+        error.TestProcessError => 9,
+        else => 10,
+    };
+}
+
+fn exitCodeToError(code: u8) ThreadPool.TestRunError {
+    return switch (code) {
+        1 => error.ExpectedCompileFailure,
+        2 => error.UnexpectedCompileFailure,
+        3 => error.ProgramDidNotExit,
+        4 => error.WrongExitCode,
+        5 => error.WrongStdout,
+        6 => error.UnexpectedStderr,
+        7 => error.OutOfMemory,
+        8 => error.TestPanicked,
+        else => error.TestProcessError,
+    };
+}
+
+fn getSelfExePath(init: std.process.Init, arena: std.mem.Allocator) ![]const u8 {
+    var args_iter = try init.minimal.args.iterateAllocator(init.gpa);
+    defer args_iter.deinit();
+    const argv0 = args_iter.next() orelse return try arena.dupe(u8, "cc2_test_harness");
+    return try arena.dupe(u8, argv0);
+}
+
+fn runSingleTestIfRequested(init: std.process.Init, arena: std.mem.Allocator) !?u8 {
+    var args_iter = try init.minimal.args.iterateAllocator(init.gpa);
+    defer args_iter.deinit();
+    _ = args_iter.skip();
+    const marker = args_iter.next() orelse return null;
+    if (!std.mem.eql(u8, marker, "--_execute-single-test")) return null;
+    const payload_json = args_iter.next() orelse return 1;
+
+    const payload = std.json.parseFromSliceLeaky(SingleTestPayload, arena, payload_json, .{}) catch return 1;
+
+    const libraries = try arena.alloc(Library, payload.libraries.len);
+    for (payload.libraries, 0..) |path, i| {
+        libraries[i] = .{ .path = path, .ty = .c };
+    }
+
+    const case: Test = .{
+        .should_fail = payload.should_fail,
+        .required_libraries = libraries,
+        .path = payload.path,
+        .expected_result = payload.expected_result,
+        .expected_stdout = payload.expected_stdout,
+        .requires_mathlib = payload.requires_mathlib,
+    };
+
+    var pool = ThreadPool{
+        .tests = &.{},
+        .stage = payload.stage,
+        .gpa = init.gpa,
+        .io = init.io,
+    };
+    defer pool.failures.deinit(init.gpa);
+
+    pool.runTest(arena, case) catch |err| return errorToExitCode(err);
+    return 0;
+}
+
 fn applyStage(args: *lib.CompilerArgs, stage: Stage) void {
     switch (stage) {
         .lex => args.lex_only = true,
@@ -206,10 +334,13 @@ fn shouldFailRank(should_fail: Test.ShouldFail) ?usize {
 }
 
 pub fn main(init: std.process.Init) !u8 {
+    const arena = init.arena.allocator();
+
+    if (try runSingleTestIfRequested(init, arena)) |code| return code;
+
+    const self_exe_path = try getSelfExePath(init, arena);
     const options = ArguementParser.parseForCurrentProcess(Options, init, .print) catch return 1;
     defer options.deinit();
-
-    const arena = init.arena.allocator();
 
     const tests_path = try std.fs.path.resolveAlloc(arena, &.{options.options.tests});
     const max_chapter = options.options.chapter;
@@ -235,6 +366,7 @@ pub fn main(init: std.process.Init) !u8 {
         .stage = stage,
         .gpa = init.gpa,
         .io = init.io,
+        .exe_path = self_exe_path,
     };
     defer pool.failures.deinit(init.gpa);
 

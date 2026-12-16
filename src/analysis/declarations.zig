@@ -211,22 +211,10 @@ fn resolveExpression(expr: *ast.Expr, state: *ResolveState) Error!void {
             }
         },
         .builtin => |b| for (b.args) |e| try resolveExpression(e, state),
-        .cast => |c| {
-            try resolveExpression(c.expr, state);
-        },
         .conditional => |c| {
             try resolveExpression(c.cond, state);
             try resolveExpression(c.if_true, state);
             try resolveExpression(c.if_false, state);
-        },
-        .postfix => |p| {
-            try resolveExpression(p.target, state);
-        },
-        .prefix => |p| {
-            try resolveExpression(p.target, state);
-        },
-        .unary => |u| {
-            try resolveExpression(u.expr, state);
         },
         .variable => |*v| {
             if (state.scope.get(v.*)) |prev| {
@@ -235,6 +223,12 @@ fn resolveExpression(expr: *ast.Expr, state: *ResolveState) Error!void {
                 try state.diagnostics.addMessage(.resolve, "undeclared variable", expr.span);
             }
         },
+        .cast => |c| try resolveExpression(c.expr, state),
+        .deref => |d| try resolveExpression(d, state),
+        .addr_of => |a| try resolveExpression(a, state),
+        .postfix => |p| try resolveExpression(p.target, state),
+        .prefix => |p| try resolveExpression(p.target, state),
+        .unary => |u| try resolveExpression(u.expr, state),
         .literal => {},
     }
 }

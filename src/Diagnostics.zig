@@ -34,6 +34,11 @@ pub const Store = struct {
         try self.add(diagnostic);
     }
 
+    pub fn failWith(self: *Store, stage: Stage, message: []const u8, span: Span) error{ OutOfMemory, Invalid }!void {
+        try self.addMessage(stage, message, span);
+        return error.Invalid;
+    }
+
     pub fn deinit(self: *Store) void {
         self.diagnostics.deinit(self.gpa);
     }
