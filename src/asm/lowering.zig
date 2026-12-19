@@ -172,7 +172,7 @@ fn lowerInstruction(tacky: lib.tacky.Instruction, out: *Instructions) Error!void
             try out.ret();
         },
         .load => |load| {
-            const ty = out.valueType(load.src);
+            const ty = out.valueType(load.dst);
             const src = try out.lowerValue(load.src);
             const dst = try out.lowerValue(load.dst);
             try out.mov(.quadword, src, ax);
@@ -507,7 +507,7 @@ fn lowerInstruction(tacky: lib.tacky.Instruction, out: *Instructions) Error!void
                 return;
             }
 
-            std.debug.panic("unhandled conversion from {s} -> {s}", .{ @tagName(src_type), @tagName(dst_type) });
+            // std.debug.panic("unhandled conversion from {s} -> {s}", .{ @tagName(src_type), @tagName(dst_type) });
         },
     }
 }

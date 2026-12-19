@@ -175,7 +175,7 @@ const Helper = struct {
                     try self.writer.writeAll("(");
                 }
 
-                try self._writeRegister(mem.reg, size);
+                try self._writeRegister(mem.reg, 8);
                 try self.writer.writeAll(")");
             },
             .data => |data_name| try self.writer.print("{s}(%rip)", .{data_name.str}),

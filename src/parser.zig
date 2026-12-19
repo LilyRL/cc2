@@ -736,8 +736,59 @@ const Parser = struct {
         };
 
         const span = target.span.join(value.span);
-        const binary_expr = try self.newExpr(.{ .binary = .{ .op = lowered_op, .lhs = try self.newExpr(target.tag, target.span), .rhs = value } }, span);
+        const lhs = try self.cloneExpr(target);
+        const binary_expr = try self.newExpr(.{ .binary = .{ .op = lowered_op, .lhs = lhs, .rhs = value } }, span);
         return self.newExpr(.{ .assignment = .{ .target = target, .value = binary_expr } }, span);
+    }
+
+    fn cloneExpr(self: *Self, expr: *const Expr) Error!*Expr {
+        const tag: Expr.Tag = switch (expr.tag) {
+            .variable => |v| .{ .variable = v },
+            .literal => |c| .{ .literal = c },
+            .cast => |c| .{ .cast = .{
+                .target_type = c.target_type,
+                .expr = try self.cloneExpr(c.expr),
+            } },
+            .deref => |e| .{ .deref = try self.cloneExpr(e) },
+            .addr_of => |e| .{ .addr_of = try self.cloneExpr(e) },
+            .unary => |u| .{ .unary = .{ .op = u.op, .expr = try self.cloneExpr(u.expr) } },
+            .binary => |b| .{ .binary = .{
+                .op = b.op,
+                .lhs = try self.cloneExpr(b.lhs),
+                .rhs = try self.cloneExpr(b.rhs),
+            } },
+            .assignment => |a| .{ .assignment = .{
+                .target = try self.cloneExpr(a.target),
+                .value = try self.cloneExpr(a.value),
+            } },
+            .prefix => |p| .{ .prefix = .{ .op = p.op, .target = try self.cloneExpr(p.target) } },
+            .postfix => |p| .{ .postfix = .{ .op = p.op, .target = try self.cloneExpr(p.target) } },
+            .conditional => |c| .{ .conditional = .{
+                .cond = try self.cloneExpr(c.cond),
+                .if_true = try self.cloneExpr(c.if_true),
+                .if_false = try self.cloneExpr(c.if_false),
+            } },
+            .call => |c| .{ .call = .{
+                .name = c.name,
+                .args = try self.cloneExprSlice(c.args),
+            } },
+            .builtin => |b| .{ .builtin = .{
+                .builtin = b.builtin,
+                .args = try self.cloneExprSlice(b.args),
+            } },
+        };
+
+        const clone = try self.newExpr(tag, expr.span);
+        clone.ty = expr.ty;
+        return clone;
+    }
+
+    fn cloneExprSlice(self: *Self, exprs: []const *Expr) Error![]*Expr {
+        const cloned = try self.arena.alloc(*Expr, exprs.len);
+        for (exprs, 0..) |expr, i| {
+            cloned[i] = try self.cloneExpr(expr);
+        }
+        return cloned;
     }
 
     fn consumeType(self: *Self) Error!lib.types.Type {

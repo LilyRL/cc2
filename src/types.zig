@@ -1,4 +1,5 @@
 const lib = @import("root.zig");
+const std = @import("std");
 
 pub const Type = union(enum) {
     int,
@@ -140,3 +141,17 @@ pub const FunctionType = struct {
         return true;
     }
 };
+
+test "pointers aren't arithmetic" {
+    const pointer_type = Type.pointer(&Type.int);
+    try std.testing.expect(!pointer_type.isArithmetic());
+}
+
+test "functions aren't arithmetic" {
+    const function_type = Type.function(&FunctionType{
+        .parameters = &[_]Type{ .int, .float },
+        .defined = true,
+        .return_type = .int,
+    });
+    try std.testing.expect(!function_type.isArithmetic());
+}

@@ -144,7 +144,7 @@ fn checkLocalVariableDeclaration(decl: *ast.VariableDeclaration, state: State) E
     if (!init_checked) {
         if (decl.init) |init| {
             try checkExpr(init, state);
-            try convertTo(init, decl.ty, state.arena);
+            try wrapImplicitCast(init, decl.ty, state.arena, state.diagnostics);
         }
     }
 }
@@ -273,7 +273,7 @@ fn checkStmt(stmt: *ast.Stmt, state: State, function_return_type: lib.Type) Erro
         .expr => |e| try checkExpr(e, state),
         .@"return" => |e| {
             try checkExpr(e, state);
-            try convertByAssignment(e, function_return_type, state.arena, state.diagnostics);
+            try wrapImplicitCast(e, function_return_type, state.arena, state.diagnostics);
         },
         .label => |l| try checkStmt(l.stmt, state, function_return_type),
         .case => |c| {
@@ -393,8 +393,8 @@ fn checkExpr(expr: *ast.Expr, state: State) Error!void {
                 return Error.Invalid;
             };
 
-            try convertTo(b.lhs, common_type, state.arena);
-            try convertTo(b.rhs, common_type, state.arena);
+            try wrapCast(b.lhs, common_type, state.arena);
+            try wrapCast(b.rhs, common_type, state.arena);
 
             if (b.op.isComparison()) {
                 expr.ty = .int;
@@ -428,8 +428,8 @@ fn checkExpr(expr: *ast.Expr, state: State) Error!void {
                     try state.diagnostics.addMessage(.typecheck, "incompatible types. cannot be converted implicitly", expr.span);
                     return Error.Invalid;
                 };
-                try convertTo(c.if_true, common_type, state.arena);
-                try convertTo(c.if_false, common_type, state.arena);
+                try wrapCast(c.if_true, common_type, state.arena);
+                try wrapCast(c.if_false, common_type, state.arena);
                 expr.ty = common_type;
             } else {
                 expr.ty = c.if_true.ty;
@@ -438,7 +438,7 @@ fn checkExpr(expr: *ast.Expr, state: State) Error!void {
         .assignment => |a| {
             try checkExpr(a.target, state);
             try checkExpr(a.value, state);
-            try convertByAssignment(a.value, a.target.ty, state.arena, state.diagnostics);
+            try wrapImplicitCast(a.value, a.target.ty, state.arena, state.diagnostics);
             expr.ty = a.target.ty;
         },
         .call => |c| {
@@ -458,7 +458,7 @@ fn checkExpr(expr: *ast.Expr, state: State) Error!void {
                     const matched = @min(c.args.len, f.parameters.len);
                     for (c.args[0..matched], f.parameters[0..matched]) |arg, param_type| {
                         try checkExpr(arg, state);
-                        try convertTo(arg, param_type, state.arena);
+                        try wrapCast(arg, param_type, state.arena);
                     }
                     for (c.args[matched..]) |arg| {
                         try checkExpr(arg, state);
@@ -503,7 +503,7 @@ fn checkExpr(expr: *ast.Expr, state: State) Error!void {
 
 // this function is pretty confusing, but it just wraps an expression in a cast, if nessecary.
 // i managed to make it less confusing than the old rust version though, so hooray for me
-fn convertTo(expr: *ast.Expr, target: lib.Type, arena: std.mem.Allocator) Error!void {
+fn wrapCast(expr: *ast.Expr, target: lib.Type, arena: std.mem.Allocator) Error!void {
     if (expr.ty.eql(target)) return;
 
     const old = try arena.create(ast.Expr);
@@ -517,9 +517,10 @@ fn convertTo(expr: *ast.Expr, target: lib.Type, arena: std.mem.Allocator) Error!
     expr.* = new;
 }
 
-fn convertByAssignment(expr: *ast.Expr, target: lib.Type, arena: std.mem.Allocator, diagnostics: *lib.Diagnostics) Error!void {
+// basically implicit casts. C won't implicitly cast between pointer types, but you can cast explicity obv.
+fn wrapImplicitCast(expr: *ast.Expr, target: lib.Type, arena: std.mem.Allocator, diagnostics: *lib.Diagnostics) Error!void {
     if (expr.ty.eql(target)) return;
-    if (expr.ty.isArithmetic() and target.isArithmetic()) return convertTo(expr, target, arena);
-    if (expr.isEqToNullPointer() and target.isPointer()) return convertTo(expr, target, arena);
+    if (expr.ty.isArithmetic() and target.isArithmetic()) return wrapCast(expr, target, arena);
+    if (expr.isEqToNullPointer() and target.isPointer()) return wrapCast(expr, target, arena);
     try diagnostics.failWith(.typecheck, "cannot convert type for assignment", expr.span);
 }

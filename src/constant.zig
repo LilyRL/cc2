@@ -81,6 +81,18 @@ pub const Constant = union(Constant.Type) {
         };
     }
 
+    pub fn castToType(self: Constant, to: lib.Type) ?Constant {
+        switch (to) {
+            .int => return self.cast(.int),
+            .uint => return self.cast(.uint),
+            .long => return self.cast(.long),
+            .ulong => return self.cast(.ulong),
+            .float => return self.cast(.float),
+            .double => return self.cast(.double),
+            else => return null,
+        }
+    }
+
     fn truncateToUnsigned(comptime T: type, value: i128) T {
         return @truncate(@as(u128, @bitCast(value)));
     }
@@ -190,7 +202,7 @@ pub const Constant = union(Constant.Type) {
 
     /// does this constant compare equal to a null ptr, and thusly is it able to be compared to a null ptr without a compiler error.
     /// true for integers equal to zero
-    pub fn isNullPtr(self: Constant) bool {
+    pub fn isEqToNullPtr(self: Constant) bool {
         return switch (self) {
             .int => self.int == 0,
             .uint => self.uint == 0,

@@ -14,8 +14,6 @@ pub fn run(
     var state = lib.State.init(gpa, arena, io, args);
     defer state.deinit();
 
-    const formatter = lib.ast.Formatter{};
-
     const file_id = try attempt("open input file", &state, stderr, state.openFile(args.input_path));
 
     var tokens = try attempt("lex file", &state, stderr, state.lex(file_id));
@@ -31,16 +29,10 @@ pub fn run(
 
     var ast = try attempt("parse file", &state, stderr, state.parse(preprocessed.items));
     defer ast.deinit();
-    if (args.parse_only) {
-        try attempt("format AST", &state, stderr, formatter.formatProgram(&ast, stdout));
-        return;
-    }
+    if (args.parse_only) return;
 
     try attempt("analyze program", &state, stderr, lib.analysis.runAnalysis(&ast, &state));
-    if (args.validate_only) {
-        try attempt("format AST", &state, stderr, formatter.formatProgram(&ast, stdout));
-        return;
-    }
+    if (args.validate_only) return;
 
     var tacky = try attempt("lower to tacky", &state, stderr, state.lowerAst(&ast));
     try attempt("apply tacky transformations", &state, stderr, state.applyTackyTransformations(&tacky));

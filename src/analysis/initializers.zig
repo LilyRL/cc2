@@ -27,7 +27,7 @@ fn evaluateVariable(name: lib.Identifier, program: *ast.Program, state: *lib.Sta
 
     const ty = symbol.ty;
     const constant = try lib.tacky.evaluateConstantExpression(pending, program, state);
-    const casted = constant.cast(ty.toConstantType());
+    const casted = constant.castToType(ty) orelse return state.diagnostics.failWith(.typecheck, "cannot cast by assignment", pending.span);
 
     const updated = state.symbols.getPtr(name) orelse return;
     switch (updated.attributes) {
