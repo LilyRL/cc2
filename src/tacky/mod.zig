@@ -528,27 +528,39 @@ fn lowerExpr(expr: *lib.ast.Expr, instructions: *Instructions, state: *lib.State
             }
         },
         .prefix => |p| {
-            const target = try lowerExprAndConvert(p.target, instructions, state);
-            try instructions.binary(
-                .fromIncDec(p.op),
-                target,
-                .{ .constant = lib.Constant.fromInt(1, p.target.ty.toConstantType()) },
-                target,
-            );
-            return plain(target);
+            const one: Value = .{ .constant = lib.Constant.fromInt(1, p.target.ty.toConstantType()) };
+            switch (try lowerExpr(p.target, instructions, state)) {
+                .plain => |target| {
+                    try instructions.binary(.fromIncDec(p.op), target, one, target);
+                    return plain(target);
+                },
+                .deref => |ptr| {
+                    const result = try instructions.createTemporary("prefix_result", expr.ty);
+                    try instructions.load(ptr, result);
+                    try instructions.binary(.fromIncDec(p.op), result, one, result);
+                    try instructions.store(result, ptr);
+                    return plain(result);
+                },
+            }
         },
         .postfix => |p| {
-            const old_value = try instructions.createTemporary("postfix_old_value", expr.ty);
-            const target = try lowerExprAndConvert(p.target, instructions, state);
-            try instructions.copy(target, old_value);
-            try instructions.binary(
-                .fromIncDec(p.op),
-                target,
-                .{ .constant = .fromInt(1, expr.ty.toConstantType()) },
-                target,
-            );
-
-            return plain(old_value);
+            const one: Value = .{ .constant = lib.Constant.fromInt(1, expr.ty.toConstantType()) };
+            switch (try lowerExpr(p.target, instructions, state)) {
+                .plain => |target| {
+                    const old_value = try instructions.createTemporary("postfix_old_value", expr.ty);
+                    try instructions.copy(target, old_value);
+                    try instructions.binary(.fromIncDec(p.op), target, one, target);
+                    return plain(old_value);
+                },
+                .deref => |ptr| {
+                    const old_value = try instructions.createTemporary("postfix_old_value", expr.ty);
+                    const new_value = try instructions.createTemporary("postfix_new_value", expr.ty);
+                    try instructions.load(ptr, old_value);
+                    try instructions.binary(.fromIncDec(p.op), old_value, one, new_value);
+                    try instructions.store(new_value, ptr);
+                    return plain(old_value);
+                },
+            }
         },
         .conditional => |c| {
             const else_label = try state.identifiers.random("conditional_else");

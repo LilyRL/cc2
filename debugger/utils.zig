@@ -183,64 +183,8 @@ const ProgramCloner9000 = struct {
     fn cloneExpr(self: *Self, expr: *const ast.Expr) std.mem.Allocator.Error!*ast.Expr {
         if (self.expr_map.get(expr)) |cloned| return cloned;
 
-        const cloned = try self.allocator.create(ast.Expr);
+        const cloned = try expr.clone(self.allocator);
         try self.expr_map.put(self.allocator, expr, cloned);
-        cloned.* = .{
-            .span = expr.span,
-            .ty = expr.ty,
-            .tag = switch (expr.tag) {
-                .variable => |identifier| .{ .variable = identifier },
-                .literal => |constant| .{ .literal = constant },
-                .cast => |cast| .{ .cast = .{
-                    .target_type = try self.cloneType(cast.target_type),
-                    .expr = try self.cloneExpr(cast.expr),
-                } },
-                .deref => |inner| .{ .deref = try self.cloneExpr(inner) },
-                .addr_of => |inner| .{ .addr_of = try self.cloneExpr(inner) },
-                .unary => |unary| .{ .unary = .{
-                    .op = unary.op,
-                    .expr = try self.cloneExpr(unary.expr),
-                } },
-                .binary => |binary| .{ .binary = .{
-                    .op = binary.op,
-                    .lhs = try self.cloneExpr(binary.lhs),
-                    .rhs = try self.cloneExpr(binary.rhs),
-                } },
-                .assignment => |assignment| .{ .assignment = .{
-                    .target = try self.cloneExpr(assignment.target),
-                    .value = try self.cloneExpr(assignment.value),
-                } },
-                .prefix => |prefix| .{ .prefix = .{
-                    .op = prefix.op,
-                    .target = try self.cloneExpr(prefix.target),
-                } },
-                .postfix => |postfix| .{ .postfix = .{
-                    .op = postfix.op,
-                    .target = try self.cloneExpr(postfix.target),
-                } },
-                .conditional => |conditional| .{ .conditional = .{
-                    .cond = try self.cloneExpr(conditional.cond),
-                    .if_true = try self.cloneExpr(conditional.if_true),
-                    .if_false = try self.cloneExpr(conditional.if_false),
-                } },
-                .call => |call| .{ .call = .{
-                    .name = call.name,
-                    .args = try self.cloneExprSlice(call.args),
-                } },
-                .builtin => |builtin| .{ .builtin = .{
-                    .builtin = builtin.builtin,
-                    .args = try self.cloneExprSlice(builtin.args),
-                } },
-            },
-        };
-        return cloned;
-    }
-
-    fn cloneExprSlice(self: *Self, expressions: []*ast.Expr) std.mem.Allocator.Error![]*ast.Expr {
-        const cloned = try self.allocator.alloc(*ast.Expr, expressions.len);
-        for (expressions, 0..) |expr, i| {
-            cloned[i] = try self.cloneExpr(expr);
-        }
         return cloned;
     }
 

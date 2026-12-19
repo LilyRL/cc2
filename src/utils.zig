@@ -92,7 +92,7 @@ pub fn ident(value: anytype) @TypeOf(value) {
     return value;
 }
 
-pub fn align_to(n: anytype, to: @TypeOf(n)) @TypeOf(n) {
+pub fn alignTo(n: anytype, to: @TypeOf(n)) @TypeOf(n) {
     const rem = n % to;
     if (rem == 0) {
         return n;

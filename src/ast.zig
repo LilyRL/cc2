@@ -179,6 +179,69 @@ pub const Expr = struct {
         builtin: struct { builtin: lib.Builtin, args: []*Expr },
     };
 
+    pub fn clone(self: *const Expr, allocator: std.mem.Allocator) lib.AllocError!*Expr {
+        const tag: Tag = switch (self.tag) {
+            .variable => |v| .{ .variable = v },
+            .literal => |c| .{ .literal = c },
+            .cast => |c| .{ .cast = .{
+                .target_type = c.target_type,
+                .expr = try c.expr.clone(allocator),
+            } },
+            .deref => |e| .{ .deref = try e.clone(allocator) },
+            .addr_of => |e| .{ .addr_of = try e.clone(allocator) },
+            .unary => |u| .{ .unary = .{
+                .op = u.op,
+                .expr = try u.expr.clone(allocator),
+            } },
+            .binary => |b| .{ .binary = .{
+                .op = b.op,
+                .lhs = try b.lhs.clone(allocator),
+                .rhs = try b.rhs.clone(allocator),
+            } },
+            .assignment => |a| .{ .assignment = .{
+                .target = try a.target.clone(allocator),
+                .value = try a.value.clone(allocator),
+            } },
+            .prefix => |p| .{ .prefix = .{
+                .op = p.op,
+                .target = try p.target.clone(allocator),
+            } },
+            .postfix => |p| .{ .postfix = .{
+                .op = p.op,
+                .target = try p.target.clone(allocator),
+            } },
+            .conditional => |c| .{ .conditional = .{
+                .cond = try c.cond.clone(allocator),
+                .if_true = try c.if_true.clone(allocator),
+                .if_false = try c.if_false.clone(allocator),
+            } },
+            .call => |c| .{ .call = .{
+                .name = c.name,
+                .args = try cloneSlice(c.args, allocator),
+            } },
+            .builtin => |b| .{ .builtin = .{
+                .builtin = b.builtin,
+                .args = try cloneSlice(b.args, allocator),
+            } },
+        };
+
+        const cloned = try allocator.create(Expr);
+        cloned.* = .{
+            .tag = tag,
+            .span = self.span,
+            .ty = self.ty,
+        };
+        return cloned;
+    }
+
+    pub fn cloneSlice(exprs: []const *Expr, allocator: std.mem.Allocator) lib.AllocError![]*Expr {
+        const cloned = try allocator.alloc(*Expr, exprs.len);
+        for (exprs, 0..) |expr, i| {
+            cloned[i] = try expr.clone(allocator);
+        }
+        return cloned;
+    }
+
     /// true constants where Constant.isNullPtr() == true
     pub fn isEqToNullPointer(self: *Expr) bool {
         return switch (self.tag) {

@@ -77,7 +77,7 @@ fn replacePseudoOperand(
             const ty = data.ty.toAsmType();
             const size = ty.sizeBytes();
             const alignment = ty.alignment();
-            bytes_allocated.* = lib.utils.align_to(bytes_allocated.*, alignment);
+            bytes_allocated.* = lib.utils.alignTo(bytes_allocated.*, alignment);
             bytes_allocated.* += size;
 
             const offset: i32 = -@as(i32, @intCast(bytes_allocated.*));
@@ -90,7 +90,7 @@ fn replacePseudoOperand(
 
 pub fn allocateStackSpace(function: *assembly.Function, bytes_required: usize, state: *lib.State) assembly.Error!void {
     // 8 extra bytes for return address that call pushes
-    const aligned = lib.utils.align_to(bytes_required + 8, 16);
+    const aligned = lib.utils.alignTo(bytes_required + 8, 16);
     const instruction = assembly.Instruction{
         .tag = .{ .binary = .{
             .ty = .quadword,
