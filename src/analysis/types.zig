@@ -441,6 +441,22 @@ fn checkExpr(expr: *ast.Expr, state: State) Error!void {
             try wrapImplicitCast(a.value, a.target.ty, state.arena, state.diagnostics);
             expr.ty = a.target.ty;
         },
+        .compound_assignment => |a| {
+            try checkExpr(a.target, state);
+            try checkExpr(a.value, state);
+
+            const lhs = try a.target.clone(state.arena);
+            var binary = ast.Expr{
+                .tag = .{ .binary = .{ .op = a.op.toBinary(), .lhs = lhs, .rhs = a.value } },
+                .span = expr.span,
+                .ty = undefined,
+            };
+            try checkExpr(&binary, state);
+
+            try wrapImplicitCast(&binary, a.target.ty, state.arena, state.diagnostics);
+
+            expr.ty = a.target.ty;
+        },
         .call => |c| {
             const function_type = state.symbols.get(c.name).?.ty;
 
@@ -517,7 +533,7 @@ fn wrapCast(expr: *ast.Expr, target: lib.Type, arena: std.mem.Allocator) Error!v
     expr.* = new;
 }
 
-// basically implicit casts. C won't implicitly cast between pointer types, but you can cast explicity obv.
+// for conversion by assignment
 fn wrapImplicitCast(expr: *ast.Expr, target: lib.Type, arena: std.mem.Allocator, diagnostics: *lib.Diagnostics) Error!void {
     if (expr.ty.eql(target)) return;
     if (expr.ty.isArithmetic() and target.isArithmetic()) return wrapCast(expr, target, arena);

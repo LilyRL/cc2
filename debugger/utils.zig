@@ -757,6 +757,21 @@ fn astIncDecName(op: lib.ast.IncDec) []const u8 {
     };
 }
 
+fn astCompoundBinaryOpName(op: lib.ast.CompoundBinaryOperator) []const u8 {
+    return switch (op) {
+        .add => "+=",
+        .sub => "-=",
+        .mul => "*=",
+        .div => "/=",
+        .mod => "%=",
+        .shl => "<<=",
+        .shr => ">>=",
+        .bit_and => "&=",
+        .bit_xor => "^=",
+        .bit_or => "|=",
+    };
+}
+
 fn emitAstType(b: *Builder, ty: lib.Type, span: ?lib.Span) !void {
     try b.simple(try typeName(ty, b.arena), hl_type, span, "type");
 }
@@ -827,6 +842,13 @@ fn emitAstExpr(b: *Builder, expr: *const lib.ast.Expr) std.mem.Allocator.Error!v
             try emitAstExpr(b, assignment.target);
             try b.space(1);
             try b.exprSimple("=", hl_operator, expr, "assignment");
+            try b.space(1);
+            try emitAstExpr(b, assignment.value);
+        },
+        .compound_assignment => |assignment| {
+            try emitAstExpr(b, assignment.target);
+            try b.space(1);
+            try b.exprSimple(astCompoundBinaryOpName(assignment.op), hl_operator, expr, "compound_assignment");
             try b.space(1);
             try emitAstExpr(b, assignment.value);
         },

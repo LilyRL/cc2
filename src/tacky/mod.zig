@@ -436,6 +436,33 @@ fn lowerExprAndConvert(expr: *lib.ast.Expr, instructions: *Instructions, state: 
     };
 }
 
+fn convertValue(
+    value: Value,
+    src_ty: lib.Type,
+    target_ty: lib.Type,
+    instructions: *Instructions,
+) Error!Value {
+    if (target_ty.eql(src_ty)) return value;
+
+    const dst = try instructions.createTemporary("conversion", target_ty);
+    const src_size = src_ty.sizeBytes();
+    const target_size = target_ty.sizeBytes();
+
+    if (src_ty.isFloatingPoint() or target_ty.isFloatingPoint()) {
+        try instructions.convert(value, dst);
+    } else if (src_size == target_size) {
+        try instructions.copy(value, dst);
+    } else if (src_size > target_size) {
+        try instructions.truncate(value, dst);
+    } else if (src_ty.isSignedInteger()) {
+        try instructions.signExtend(value, dst);
+    } else {
+        try instructions.zeroExtend(value, dst);
+    }
+
+    return dst;
+}
+
 fn lowerExpr(expr: *lib.ast.Expr, instructions: *Instructions, state: *lib.State) Error!ExprResult {
     try instructions.pushSpan(expr.span);
     defer instructions.popSpan();
@@ -461,6 +488,33 @@ fn lowerExpr(expr: *lib.ast.Expr, instructions: *Instructions, state: *lib.State
                     return plain(rval);
                 },
             }
+        },
+        .compound_assignment => |a| {
+            const computation_ty = switch (a.op) {
+                .shl, .shr => a.target.ty,
+                else => a.value.ty,
+            };
+
+            const lval = try lowerExpr(a.target, instructions, state);
+            const old_value = try instructions.createTemporary("compound_old_value", a.target.ty);
+            switch (lval) {
+                .plain => |value| try instructions.copy(value, old_value),
+                .deref => |ptr| try instructions.load(ptr, old_value),
+            }
+
+            const lhs = try convertValue(old_value, a.target.ty, computation_ty, instructions);
+            const rhs = try lowerExprAndConvert(a.value, instructions, state);
+            const result = try instructions.createTemporary("compound_result", computation_ty);
+            // fine to do, since the only operators that needs special handling at this stage are logical and and logical or,
+            // which cannot be used in compound asignment.
+            try instructions.binary(.fromAst(a.op.toBinary()), lhs, rhs, result);
+
+            const converted = try convertValue(result, computation_ty, a.target.ty, instructions);
+            switch (lval) {
+                .plain => |value| try instructions.copy(converted, value),
+                .deref => |ptr| try instructions.store(converted, ptr),
+            }
+            return plain(converted);
         },
         .variable => |v| return plain(.{ .variable = v }),
         .literal => |c| return plain(.{ .constant = c }),
@@ -595,33 +649,7 @@ fn lowerExpr(expr: *lib.ast.Expr, instructions: *Instructions, state: *lib.State
         },
         .cast => |c| {
             const result = try lowerExprAndConvert(c.expr, instructions, state);
-            const src_ty = c.expr.ty;
-            const target_ty = c.target_type;
-
-            const src_size = src_ty.sizeBytes();
-            const target_size = target_ty.sizeBytes();
-
-            if (target_ty.eql(src_ty)) {
-                return plain(result);
-            }
-
-            const dst = try instructions.createTemporary("cast_tmp", c.target_type);
-
-            if (src_ty.isFloatingPoint() or target_ty.isFloatingPoint()) {
-                try instructions.convert(result, dst);
-            } else if (src_size == target_size) {
-                try instructions.copy(result, dst);
-            } else if (src_size > target_size) {
-                try instructions.truncate(result, dst);
-            } else if (src_size < target_size) {
-                if (src_ty.isSignedInteger()) {
-                    try instructions.signExtend(result, dst);
-                } else {
-                    try instructions.zeroExtend(result, dst);
-                }
-            }
-
-            return plain(dst);
+            return plain(try convertValue(result, c.expr.ty, c.target_type, instructions));
         },
         .addr_of => |inner| {
             const res = try lowerExpr(inner, instructions, state);

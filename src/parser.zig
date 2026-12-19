@@ -355,7 +355,12 @@ const Parser = struct {
 
                 if (op.isCompoundAssign()) {
                     const rhs = try self.parseExpr(binopPrecedence(op));
-                    lhs = try self.compoundAssign(op, lhs, rhs);
+                    const span = lhs.span.join(rhs.span);
+                    lhs = try self.newExpr(.{ .compound_assignment = .{
+                        .op = op.lowerCompound(),
+                        .target = lhs,
+                        .value = rhs,
+                    } }, span);
                 } else if (op == .assign) {
                     const rhs = try self.parseExpr(binopPrecedence(op));
                     const span = lhs.span.join(rhs.span);
@@ -720,27 +725,6 @@ const Parser = struct {
         return stmt;
     }
 
-    fn compoundAssign(self: *Self, op: BinaryOperator, target: *Expr, value: *Expr) Error!*Expr {
-        const lowered_op: ast.BinaryOperator = switch (op) {
-            .add_assign => .add,
-            .sub_assign => .sub,
-            .mul_assign => .mul,
-            .div_assign => .div,
-            .rem_assign => .mod,
-            .bit_and_assign => .bit_and,
-            .bit_xor_assign => .bit_xor,
-            .bit_or_assign => .bit_or,
-            .shl_assign => .shl,
-            .shr_assign => .shr,
-            else => std.debug.panic("invalid compound assign operator: {}", .{op}),
-        };
-
-        const span = target.span.join(value.span);
-        const lhs = try target.clone(self.arena);
-        const binary_expr = try self.newExpr(.{ .binary = .{ .op = lowered_op, .lhs = lhs, .rhs = value } }, span);
-        return self.newExpr(.{ .assignment = .{ .target = target, .value = binary_expr } }, span);
-    }
-
     fn consumeType(self: *Self) Error!lib.types.Type {
         const start = self.tokens.currentSpan();
         var num_specifiers: usize = 0;
@@ -1017,6 +1001,22 @@ const BinaryOperator = enum {
             .ge => .ge,
             .assign => .assign,
             else => @panic("attempted to lower compound assign"),
+        };
+    }
+
+    fn lowerCompound(self: BinaryOperator) ast.CompoundBinaryOperator {
+        return switch (self) {
+            .add_assign => .add,
+            .sub_assign => .sub,
+            .mul_assign => .mul,
+            .div_assign => .div,
+            .rem_assign => .mod,
+            .bit_and_assign => .bit_and,
+            .bit_xor_assign => .bit_xor,
+            .bit_or_assign => .bit_or,
+            .shl_assign => .shl,
+            .shr_assign => .shr,
+            else => @panic("attempted to lower non-compound assign"),
         };
     }
 

@@ -148,6 +148,10 @@ fn processExpr(T: type, expr: *lib.ast.Expr, state: T, f: *const fn (*lib.ast.Ex
             try processExpr(T, a.target, new_state, f);
             try processExpr(T, a.value, new_state, f);
         },
+        .compound_assignment => |a| {
+            try processExpr(T, a.target, new_state, f);
+            try processExpr(T, a.value, new_state, f);
+        },
         .prefix, .postfix => |p| try processExpr(T, p.target, new_state, f),
         .conditional => |c| {
             try processExpr(T, c.cond, new_state, f);
@@ -415,6 +419,7 @@ pub fn checkForInvalidLValues(program: *lib.ast.Program, compiler_state: *lib.St
         fn run(expr: *lib.ast.Expr, state: Self) Error!Self {
             switch (expr.tag) {
                 .assignment => |a| try state.check(a.target),
+                .compound_assignment => |a| try state.check(a.target),
                 .prefix, .postfix => |p| try state.check(p.target),
                 .addr_of => |e| try state.check(e),
                 else => {},

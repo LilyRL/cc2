@@ -45,6 +45,34 @@ pub const Program = struct {
 };
 
 pub const IncDec = enum { increment, decrement };
+pub const CompoundBinaryOperator = enum {
+    add,
+    sub,
+    mul,
+    div,
+    mod,
+    shl,
+    shr,
+    bit_and,
+    bit_xor,
+    bit_or,
+
+    pub fn toBinary(self: CompoundBinaryOperator) BinaryOperator {
+        return switch (self) {
+            .add => .add,
+            .sub => .sub,
+            .mul => .mul,
+            .div => .div,
+            .mod => .mod,
+            .shl => .shl,
+            .shr => .shr,
+            .bit_and => .bit_and,
+            .bit_xor => .bit_xor,
+            .bit_or => .bit_or,
+        };
+    }
+};
+
 pub const UnaryOperator = enum {
     bitwise_not,
     negate,
@@ -172,6 +200,7 @@ pub const Expr = struct {
         unary: struct { op: UnaryOperator, expr: *Expr },
         binary: struct { op: BinaryOperator, lhs: *Expr, rhs: *Expr },
         assignment: struct { target: *Expr, value: *Expr },
+        compound_assignment: struct { op: CompoundBinaryOperator, target: *Expr, value: *Expr },
         prefix: Fix,
         postfix: Fix,
         conditional: struct { cond: *Expr, if_true: *Expr, if_false: *Expr },
@@ -199,6 +228,11 @@ pub const Expr = struct {
                 .rhs = try b.rhs.clone(allocator),
             } },
             .assignment => |a| .{ .assignment = .{
+                .target = try a.target.clone(allocator),
+                .value = try a.value.clone(allocator),
+            } },
+            .compound_assignment => |a| .{ .compound_assignment = .{
+                .op = a.op,
                 .target = try a.target.clone(allocator),
                 .value = try a.value.clone(allocator),
             } },

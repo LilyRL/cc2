@@ -195,6 +195,10 @@ fn resolveExpression(expr: *ast.Expr, state: *ResolveState) Error!void {
             try resolveExpression(a.target, state);
             try resolveExpression(a.value, state);
         },
+        .compound_assignment => |a| {
+            try resolveExpression(a.target, state);
+            try resolveExpression(a.value, state);
+        },
         .binary => |b| {
             try resolveExpression(b.lhs, state);
             try resolveExpression(b.rhs, state);
