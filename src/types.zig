@@ -115,6 +115,13 @@ pub const Type = union(enum) {
         };
     }
 
+    pub fn isLogical(self: Type) bool {
+        return switch (self) {
+            .function => false,
+            else => true,
+        };
+    }
+
     pub fn isPointer(self: Type) bool {
         return switch (self) {
             .pointer => true,
