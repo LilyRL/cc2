@@ -82,15 +82,22 @@ pub const Constant = union(Constant.Type) {
     }
 
     pub fn castToType(self: Constant, to: lib.Type) ?Constant {
-        switch (to) {
-            .int => return self.cast(.int),
-            .uint => return self.cast(.uint),
-            .long => return self.cast(.long),
-            .ulong => return self.cast(.ulong),
-            .float => return self.cast(.float),
-            .double => return self.cast(.double),
-            else => return null,
-        }
+        return switch (to) {
+            .int => self.cast(.int),
+            .uint => self.cast(.uint),
+            .long => self.cast(.long),
+            .ulong => self.cast(.ulong),
+            .float => self.cast(.float),
+            .double => self.cast(.double),
+            .pointer => {
+                if (self.isEqToNullPtr()) {
+                    return .{ .ulong = 0 };
+                } else {
+                    return null;
+                }
+            },
+            .function => null,
+        };
     }
 
     fn truncateToUnsigned(comptime T: type, value: i128) T {
