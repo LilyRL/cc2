@@ -265,6 +265,7 @@ pub const Error = lib.AllocError;
 
 pub fn lowerProgram(program: *const lib.ast.Program, state: *lib.State) Error!Program {
     var declarations = std.ArrayList(TopLevel).empty;
+    errdefer declarations.deinit(state.gpa);
 
     for (program.declarations.items) |decl| {
         switch (decl) {
@@ -325,7 +326,7 @@ pub fn evaluateConstantExpression(
     expr: *lib.ast.Expr,
     program: *const lib.ast.Program,
     state: *lib.State,
-) !lib.Constant {
+) eval.Error!lib.Constant {
     var instructions = Instructions.new(state);
     defer instructions.list.deinit(state.gpa);
     defer instructions.deinit();

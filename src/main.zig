@@ -3,7 +3,7 @@ const std = @import("std");
 
 const Io = std.Io;
 
-pub fn main(init: std.process.Init) !u8 {
+pub fn main(init: std.process.Init) lib.CompilerArgs.Error!u8 {
     const io = init.io;
 
     var out_buffer: [4096]u8 = undefined;

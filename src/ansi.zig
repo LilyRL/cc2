@@ -197,10 +197,6 @@ fn underlineAnsi(color: Color) []const u8 {
     return "\x1b[4;3" ++ color.digit() ++ "m";
 }
 
-fn boldUnderlineAnsi(color: Color) []const u8 {
-    return "\x1b[1;4;3" ++ color.digit() ++ "m";
-}
-
 fn hiBoldUnderlineAnsi(color: Color) []const u8 {
     return "\x1b[1;4;9" ++ color.digit() ++ "m";
 }

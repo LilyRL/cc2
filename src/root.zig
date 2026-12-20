@@ -3,12 +3,12 @@ const std = @import("std");
 pub const CompilerArgs = @import("Args.zig");
 pub const Constant = @import("constant.zig").Constant;
 pub const Diagnostic = @import("Diagnostics.zig");
-pub const Identifier = @import("Identifier.zig");
 pub const diagnostics = @import("Diagnostics.zig");
 pub const Diagnostics = Diagnostic.Store;
 pub const File = @import("File.zig");
 pub const FileId = File.FileId;
 pub const Files = File.Store;
+pub const Identifier = @import("Identifier.zig");
 pub const Token = @import("lexer.zig").Token;
 pub const CodeSource = preprocessor.CodeSource;
 pub const Symbols = symbols.Symbols;
@@ -32,6 +32,7 @@ pub const utils = @import("utils.zig");
 
 pub const AllocError = std.mem.Allocator.Error;
 pub const WriterError = std.Io.Writer.Error;
+const WriteAsmError = std.Io.Dir.CreateDirPathError || std.Io.File.OpenError || WriterError || std.Io.File.Writer.Error;
 pub const Builtin = builtins.Builtin;
 
 pub const State = struct {
@@ -98,7 +99,7 @@ pub const State = struct {
         try assembly.fixups.applyFixups(program, self);
     }
 
-    pub fn writeAsmToFile(self: *State, program: *assembly.Program, name: []const u8) !void {
+    pub fn writeAsmToFile(self: *State, program: *assembly.Program, name: []const u8) WriteAsmError!void {
         const cwd = std.Io.Dir.cwd();
         if (std.Io.Dir.path.dirname(name)) |dir| {
             if (dir.len != 0) try cwd.createDirPath(self.io, dir);

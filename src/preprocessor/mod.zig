@@ -362,7 +362,8 @@ const Preprocessor = struct {
     fn ensureArgumentCount(self: *Preprocessor, macro: Macro, found: usize, span: lib.Span) Error!void {
         if (found == macro.num_arguments) return;
 
-        const str = try self.state.arena.print("wrong number of arguments passed to macro, expected {d}, found {d}",
+        const str = try self.state.arena.print(
+            "wrong number of arguments passed to macro, expected {d}, found {d}",
             .{ macro.num_arguments, found },
         );
         try self.state.diagnostics.addMessage(.preprocess, str, span);

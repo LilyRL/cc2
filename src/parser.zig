@@ -39,6 +39,7 @@ const Parser = struct {
 
     fn run(self: *Self) Error!ast.Program {
         var declarations = std.ArrayList(ast.Declaration).empty;
+        errdefer declarations.deinit(self.arena);
         while (self.tokens.peek() != null) {
             const decl = try self.parseDeclaration();
             try declarations.append(self.arena, decl);

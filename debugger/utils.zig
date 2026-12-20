@@ -31,6 +31,7 @@ const ProgramCloner9000 = struct {
 
     fn cloneProgram(self: *Self, program: *const ast.Program) std.mem.Allocator.Error!ast.Program {
         var declarations = std.ArrayList(ast.Declaration).empty;
+        errdefer declarations.deinit(self.allocator);
         for (program.declarations.items) |declaration| {
             try declarations.append(self.allocator, try self.cloneDeclaration(declaration));
         }
@@ -213,6 +214,7 @@ const ProgramCloner9000 = struct {
 
 pub fn cloneTackyProgram(program: *const lib.tacky.Program, allocator: std.mem.Allocator) std.mem.Allocator.Error!lib.tacky.Program {
     var declarations = std.ArrayList(lib.tacky.TopLevel).empty;
+    errdefer declarations.deinit(allocator);
     try declarations.ensureTotalCapacity(allocator, program.declarations.items.len);
 
     for (program.declarations.items) |declaration| {
@@ -290,6 +292,7 @@ fn cloneTackyInstruction(instruction: lib.tacky.Instruction, allocator: std.mem.
 
 pub fn cloneAssemblyProgram(program: *const lib.assembly.Program, allocator: std.mem.Allocator) std.mem.Allocator.Error!lib.assembly.Program {
     var functions = std.ArrayList(lib.assembly.Function).empty;
+    errdefer functions.deinit(allocator);
     try functions.ensureTotalCapacity(allocator, program.functions.items.len);
 
     for (program.functions.items) |function| {
@@ -443,6 +446,7 @@ fn formatConstant(constant: lib.Constant, arena: std.mem.Allocator) std.mem.Allo
 
 fn tokenData(token: lib.Token, arena: std.mem.Allocator) ![]const TokenData {
     var data = std.ArrayList(TokenData).empty;
+    errdefer data.deinit(arena);
     try data.append(arena, .{ .key = "tag", .value = @tagName(token.tag) });
     switch (token.tag) {
         .ident => |identifier| try data.append(arena, .{ .key = "name", .value = identifier.str }),
@@ -483,8 +487,9 @@ fn appendGap(elements: *std.ArrayList(Element), gap: []const u8, arena: std.mem.
     }
 }
 
-pub fn formatFile(file: *lib.File, arena: std.mem.Allocator) ![]const Element {
+pub fn formatFile(file: *lib.File, arena: std.mem.Allocator) std.mem.Allocator.Error![]const Element {
     var elements = std.ArrayList(Element).empty;
+    errdefer elements.deinit(arena);
     const source = file.source;
     var line_start: usize = 0;
     var i: usize = 0;
@@ -521,8 +526,9 @@ pub fn formatFile(file: *lib.File, arena: std.mem.Allocator) ![]const Element {
     return elements.toOwnedSlice(arena);
 }
 
-pub fn formatTokens(tokens: []const lib.Token, state: *const lib.State, arena: std.mem.Allocator) ![]const Element {
+pub fn formatTokens(tokens: []const lib.Token, state: *const lib.State, arena: std.mem.Allocator) std.mem.Allocator.Error![]const Element {
     var elements = std.ArrayList(Element).empty;
+    errdefer elements.deinit(arena);
     var last_file: ?lib.FileId = null;
     var last_end: usize = 0;
 
@@ -677,6 +683,7 @@ const Builder = struct {
         extras: []const TokenData,
     ) !void {
         var data = std.ArrayList(TokenData).empty;
+        errdefer data.deinit(self.arena);
         if (kind) |k| try data.append(self.arena, .{ .key = "kind", .value = k });
         if (ty) |t| try data.append(self.arena, .{ .key = "type", .value = try typeName(t, self.arena) });
         try data.appendSlice(self.arena, extras);
@@ -713,6 +720,7 @@ const Builder = struct {
 
     fn literal(self: *Builder, constant: lib.Constant, text: []const u8, span: ?lib.Span, kind: []const u8, ty: ?lib.Type) !void {
         var extras = std.ArrayList(TokenData).empty;
+        defer extras.deinit(self.arena);
         try literalData(self.arena, constant, &extras, if (ty) |t| try typeName(t, self.arena) else null);
         try self.tokenWithSpan(text, hl_literal, span, kind, extras.items);
     }
@@ -1163,7 +1171,7 @@ fn emitAstStmt(b: *Builder, stmt: *const lib.ast.Stmt, indentation: usize) std.m
     }
 }
 
-pub fn formatAst(program: *const lib.ast.Program, state: *const lib.State, arena: std.mem.Allocator, include_types: bool) ![]const Element {
+pub fn formatAst(program: *const lib.ast.Program, state: *const lib.State, arena: std.mem.Allocator, include_types: bool) std.mem.Allocator.Error![]const Element {
     var builder = Builder.init(arena, state);
     builder.include_types = include_types;
     for (program.declarations.items) |declaration| {
@@ -1293,7 +1301,7 @@ fn emitTackySrcDst(b: *Builder, name: []const u8, src_dst: lib.tacky.Instruction
     try emitTackyValue(b, src_dst.src, span);
 }
 
-pub fn formatTacky(program: *const lib.tacky.Program, state: *const lib.State, arena: std.mem.Allocator) ![]const Element {
+pub fn formatTacky(program: *const lib.tacky.Program, state: *const lib.State, arena: std.mem.Allocator) std.mem.Allocator.Error![]const Element {
     var b = Builder.init(arena, state);
     for (program.declarations.items) |declaration| {
         switch (declaration) {
@@ -1543,7 +1551,7 @@ fn emitAsmInstruction(b: *Builder, instruction: lib.assembly.Instruction, indent
     try b.newline(1);
 }
 
-pub fn formatAssembly(program: *const lib.assembly.Program, state: *const lib.State, arena: std.mem.Allocator) ![]const Element {
+pub fn formatAssembly(program: *const lib.assembly.Program, state: *const lib.State, arena: std.mem.Allocator) std.mem.Allocator.Error![]const Element {
     var b = Builder.init(arena, state);
 
     for (program.variables.items) |variable| {

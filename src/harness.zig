@@ -10,7 +10,7 @@ pub fn run(
     args: lib.CompilerArgs,
     stdout: *std.Io.Writer,
     stderr: *std.Io.Writer,
-) !void {
+) error{Failed}!void {
     var state = lib.State.init(gpa, arena, io, args);
     defer state.deinit();
 

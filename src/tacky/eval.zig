@@ -3,7 +3,7 @@ const std = @import("std");
 const tacky = lib.tacky;
 const Constant = lib.Constant;
 
-const Error = error{ Invalid, OutOfMemory };
+pub const Error = error{ Invalid, OutOfMemory };
 
 pub const Mode = enum {
     strict,
@@ -289,14 +289,6 @@ fn bitwiseNot(constant: Constant) Constant {
 
 fn logicalNot(constant: Constant) Constant {
     return .{ .int = if (truthy(constant)) 0 else 1 };
-}
-
-fn logicalAnd(lhs: Constant, rhs: Constant) Constant {
-    return .{ .int = if (truthy(lhs) and truthy(rhs)) 1 else 0 };
-}
-
-fn logicalOr(lhs: Constant, rhs: Constant) Constant {
-    return .{ .int = if (truthy(lhs) or truthy(rhs)) 1 else 0 };
 }
 
 fn add(lhs: Constant, rhs: Constant) Constant {

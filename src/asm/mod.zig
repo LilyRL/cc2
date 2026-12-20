@@ -3,7 +3,6 @@ const std = @import("std");
 
 pub const emission = @import("emission.zig");
 pub const fixups = @import("fixups/mod.zig");
-const helper = @import("helper.zig");
 const lowering = @import("lowering.zig");
 
 pub const Error = lib.AllocError;

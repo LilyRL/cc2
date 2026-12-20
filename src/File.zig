@@ -20,6 +20,7 @@ id: FileId,
 
 fn generateLinemap(source: []const u8, gpa: std.mem.Allocator) lib.AllocError!std.ArrayList(usize) {
     var linemap: std.ArrayList(usize) = .empty;
+    errdefer linemap.deinit(gpa);
     try linemap.append(gpa, 0);
 
     for (source, 0..) |c, i| {

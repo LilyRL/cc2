@@ -333,7 +333,7 @@ fn shouldFailRank(should_fail: Test.ShouldFail) ?usize {
     };
 }
 
-pub fn main(init: std.process.Init) !u8 {
+pub fn main(init: std.process.Init) anyerror!u8 {
     const arena = init.arena.allocator();
 
     if (try runSingleTestIfRequested(init, arena)) |code| return code;
@@ -389,6 +389,7 @@ fn collectTests(
     max_chapter: usize,
 ) !std.ArrayList(Test) {
     var tests: std.ArrayList(Test) = .empty;
+    errdefer tests.deinit(arena);
 
     for (1..max_chapter + 1) |chapter| {
         const dirname = try arena.print("{s}/chapter_{d}", .{ path, chapter });
@@ -418,7 +419,8 @@ fn collectTests(
             }
             for (manifest.assembly_libraries) |library_path| {
                 try libraries.append(arena, .{
-                    .path = try arena.print("{s}/{s}_{s}.s",
+                    .path = try arena.print(
+                        "{s}/{s}_{s}.s",
                         .{ path, library_path, assemblySuffix() },
                     ),
                     .ty = .assembly,
@@ -426,7 +428,8 @@ fn collectTests(
             }
 
             if (pathHasComponent(entry.path, "libraries")) {
-                const relative_path = try arena.print("chapter_{d}/{s}",
+                const relative_path = try arena.print(
+                    "chapter_{d}/{s}",
                     .{ chapter, entry.path },
                 );
                 const counterpart = if (std.mem.endsWith(u8, relative_path, "_client.c"))
@@ -509,6 +512,7 @@ fn parseList(arena: std.mem.Allocator, value: []const u8) ![]const []const u8 {
     if (value.len == 0) return &.{};
 
     var items: std.ArrayList([]const u8) = .empty;
+    errdefer items.deinit(arena);
     var iterator = std.mem.splitScalar(u8, value, ',');
     while (iterator.next()) |item| {
         try items.append(arena, std.mem.trim(u8, item, " \t"));
@@ -539,7 +543,8 @@ fn replaceSuffix(
     new_suffix: []const u8,
 ) ![]const u8 {
     std.debug.assert(std.mem.endsWith(u8, path, old_suffix));
-    return allocator.print("{s}{s}",
+    return allocator.print(
+        "{s}{s}",
         .{ path[0 .. path.len - old_suffix.len], new_suffix },
     );
 }

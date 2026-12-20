@@ -222,7 +222,7 @@ fn webGetStages(call: *webui.Call, ptr: ?*anyopaque) !void {
     try call.reply(state.stages_json);
 }
 
-pub fn main(init: std.process.Init) !void {
+pub fn main(init: std.process.Init) anyerror!void {
     var state: State = .new(init);
     defer state.deinit();
 

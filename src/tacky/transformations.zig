@@ -1,5 +1,4 @@
 const lib = @import("../root.zig");
-const std = @import("std");
 const tacky = lib.tacky;
 
 pub const Error = lib.AllocError;

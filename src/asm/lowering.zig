@@ -34,12 +34,14 @@ const xmm8: Operand = .{ .reg = .xmm8 };
 // jump if zero
 const xmm9: Operand = .{ .reg = .xmm9 };
 const xmm10: Operand = .{ .reg = .xmm10 };
-const xmm11: Operand = .{ .reg = .xmm11 };
 
 pub fn lowerProgram(tacky: *const lib.tacky.Program, state: *lib.State) Error!Program {
     var constants = ConstantMap.init(state.gpa);
+    errdefer constants.deinit();
     var functions = std.ArrayList(Function).empty;
+    errdefer functions.deinit(state.gpa);
     var variables = std.ArrayList(StaticVariable).empty;
+    errdefer variables.deinit(state.gpa);
 
     for (tacky.declarations.items) |top_level| {
         switch (top_level) {

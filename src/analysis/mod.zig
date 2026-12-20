@@ -1,5 +1,4 @@
 const lib = @import("../root.zig");
-const std = @import("std");
 
 const declarations = @import("declarations.zig");
 const initializers = @import("initializers.zig");

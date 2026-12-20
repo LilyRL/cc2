@@ -228,11 +228,6 @@ pub const Lexer = struct {
         try self.diagnostics.*.addMessage(.lex, message, span);
     }
 
-    fn printDiagnostic(self: *Self, comptime fmt: []const u8, args: anytype, span: Span) lib.AllocError!void {
-        const str = try self.arena.print(fmt, args);
-        try self.addDiagnostic(str, span);
-    }
-
     fn unexpectedCharacter(self: *Self, char: u8) lib.AllocError!void {
         const message = try self.arena.print("Unexpected character: {c}", .{char});
         try self.addDiagnostic(message, self.newSpan(self.start, self.current));
@@ -240,10 +235,6 @@ pub const Lexer = struct {
 
     fn newSpan(self: *Self, start: usize, end: usize) Span {
         return Span.new(start, end, self.code_source);
-    }
-
-    fn currentSpan(self: *Self) Span {
-        return self.newSpan(self.start, self.current);
     }
 
     fn currentCharSpan(self: *Self) Span {
@@ -688,16 +679,6 @@ pub const Lexer = struct {
             }
             self.current += 1;
         }
-    }
-
-    fn consumeChar(self: *Self, expected: u8) bool {
-        if (self.peek()) |c| {
-            if (c == expected) {
-                self.current += 1;
-                return true;
-            }
-        }
-        return false;
     }
 
     fn consumeOneOf(self: *Self, expected: []const u8) bool {
