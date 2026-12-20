@@ -84,14 +84,6 @@ pub const UnaryOperator = enum {
             else => false,
         };
     }
-
-    pub fn name(self: UnaryOperator) []const u8 {
-        return switch (self) {
-            .bitwise_not => "bitwise_not",
-            .negate => "negate",
-            .not => "not",
-        };
-    }
 };
 pub const BinaryOperator = enum {
     add,
@@ -156,30 +148,6 @@ pub const BinaryOperator = enum {
         return switch (self) {
             .shl, .shr => true,
             else => false,
-        };
-    }
-
-    pub fn name(self: BinaryOperator) []const u8 {
-        return switch (self) {
-            .add => "add",
-            .sub => "sub",
-            .mul => "mul",
-            .div => "div",
-            .mod => "rem",
-            .shl => "shl",
-            .shr => "shr",
-            .bit_and => "bit_and",
-            .bit_xor => "bit_xor",
-            .bit_or => "bit_or",
-            .@"and" => "and",
-            .@"or" => "or",
-            .eq => "eq",
-            .ne => "ne",
-            .lt => "lt",
-            .le => "le",
-            .gt => "gt",
-            .ge => "ge",
-            .assign => "assign",
         };
     }
 };
