@@ -397,8 +397,8 @@ fn checkExpr(expr: *ast.Expr, state: State) Error!void {
                 return Error.Invalid;
             };
 
-            try wrapCast(b.lhs, common_type, state.arena);
-            try wrapCast(b.rhs, common_type, state.arena);
+            try wrapImplicitCast(b.lhs, common_type, state.arena, state.diagnostics);
+            try wrapImplicitCast(b.rhs, common_type, state.arena, state.diagnostics);
 
             if (b.op.isComparison()) {
                 expr.ty = .int;
@@ -432,8 +432,8 @@ fn checkExpr(expr: *ast.Expr, state: State) Error!void {
                     try state.diagnostics.addMessage(.typecheck, "incompatible types. cannot be converted implicitly", expr.span);
                     return Error.Invalid;
                 };
-                try wrapCast(c.if_true, common_type, state.arena);
-                try wrapCast(c.if_false, common_type, state.arena);
+                try wrapImplicitCast(c.if_true, common_type, state.arena, state.diagnostics);
+                try wrapImplicitCast(c.if_false, common_type, state.arena, state.diagnostics);
                 expr.ty = common_type;
             } else {
                 expr.ty = c.if_true.ty;
