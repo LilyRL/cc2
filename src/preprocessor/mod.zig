@@ -114,6 +114,7 @@ pub const Macro = struct {
 
     fn fromBody(alloc: std.mem.Allocator, name: lib.Identifier, parser: *lib.utils.TokenConsumer, param_names: []const lib.Identifier, is_function_like: bool) !Macro {
         var format = std.ArrayList(FormatSegment).empty;
+        errdefer format.deinit(alloc);
         var start = parser.i;
 
         while (parser.next()) |token| {

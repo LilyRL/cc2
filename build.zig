@@ -8,10 +8,26 @@ pub fn build(b: *std.Build) void {
     const lint_cmd = b.step("lint", "Lint source code.");
     lint_cmd.dependOn(step: {
         var builder = zlinter.builder(b, .{});
-        builder.addRule(.{ .builtin = .file_naming }, .{});
-        builder.addRule(.{ .builtin = .switch_case_ordering }, .{});
-        builder.addRule(.{ .builtin = .no_unused }, .{});
-        builder.addRule(.{ .builtin = .no_deprecated }, .{});
+        const rules: [13]zlinter.BuiltinLintRule = .{
+            .function_naming,
+            .file_naming,
+            .import_ordering,
+            .no_unused,
+            .no_deprecated,
+            .no_empty_block,
+            .no_inferred_error_unions,
+            .switch_case_ordering,
+            .no_redundant_comptime,
+            .require_errdefer_dealloc,
+            .require_fmt,
+            .no_global_vars,
+            .build_zig_zon,
+        };
+
+        inline for (rules) |rule| {
+            builder.addRule(.{ .builtin = rule }, .{});
+        }
+
         break :step builder.build();
     });
 

@@ -519,7 +519,7 @@ fn lowerExpr(expr: *lib.ast.Expr, instructions: *Instructions, state: *lib.State
         .variable => |v| return plain(.{ .variable = v }),
         .literal => |c| return plain(.{ .constant = c }),
         .unary => |u| {
-            const dst = try instructions.createTemporary(u.op.name(), expr.ty);
+            const dst = try instructions.createTemporary(@tagName(u.op), expr.ty);
             const src = try lowerExprAndConvert(u.expr, instructions, state);
             try instructions.unary(u.op, src, dst);
             return plain(dst);
@@ -574,7 +574,7 @@ fn lowerExpr(expr: *lib.ast.Expr, instructions: *Instructions, state: *lib.State
                     else => unreachable,
                 }
             } else {
-                const dst = try instructions.createTemporary(b.op.name(), expr.ty);
+                const dst = try instructions.createTemporary(@tagName(b.op), expr.ty);
                 const lhs = try lowerExprAndConvert(b.lhs, instructions, state);
                 const rhs = try lowerExprAndConvert(b.rhs, instructions, state);
                 try instructions.binary(.fromAst(b.op), lhs, rhs, dst);

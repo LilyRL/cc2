@@ -831,7 +831,7 @@ fn emitAstExpr(b: *Builder, expr: *const lib.ast.Expr) std.mem.Allocator.Error!v
             try emitAstExpr(b, binary.lhs);
             try b.space(1);
             const extras = [_]TokenData{
-                .{ .key = "operator", .value = binary.op.name() },
+                .{ .key = "operator", .value = @tagName(binary.op) },
             };
             try b.exprTokenWithSpan(astBinaryOpName(binary.op), hl_operator, expr, "binary", &extras);
             try b.space(1);
