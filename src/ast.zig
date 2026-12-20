@@ -84,6 +84,14 @@ pub const UnaryOperator = enum {
             else => false,
         };
     }
+
+    pub fn supportsType(self: UnaryOperator, expr: *Expr) bool {
+        return switch (self) {
+            .bitwise_not => expr.ty.isInteger(),
+            .negate => expr.ty.isArithmetic(),
+            .not => expr.ty.isLogical(),
+        };
+    }
 };
 pub const BinaryOperator = enum {
     add,

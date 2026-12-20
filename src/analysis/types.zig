@@ -344,8 +344,12 @@ fn checkExpr(expr: *ast.Expr, state: State) Error!void {
         .unary => |u| {
             try checkExpr(u.expr, state);
 
-            if (u.expr.ty.isFloatingPoint() and u.op.isBitwise()) {
-                try state.diagnostics.addMessage(.typecheck, "bitwise operator on floating point value", expr.span);
+            if (!u.op.supportsType(u.expr)) {
+                try state.diagnostics.failWith(
+                    .typecheck,
+                    try state.arena.print("operator '{s}' does not support type {s}", .{ @tagName(u.op), @tagName(u.expr.ty) }),
+                    expr.span,
+                );
             }
 
             expr.ty = switch (u.op) {
@@ -474,7 +478,7 @@ fn checkExpr(expr: *ast.Expr, state: State) Error!void {
                     const matched = @min(c.args.len, f.parameters.len);
                     for (c.args[0..matched], f.parameters[0..matched]) |arg, param_type| {
                         try checkExpr(arg, state);
-                        try wrapCast(arg, param_type, state.arena);
+                        try wrapImplicitCast(arg, param_type, state.arena, state.diagnostics);
                     }
                     for (c.args[matched..]) |arg| {
                         try checkExpr(arg, state);
