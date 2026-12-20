@@ -1,5 +1,5 @@
-const std = @import("std");
 const lib = @import("root.zig");
+const std = @import("std");
 const Stage = lib.Diagnostic.Stage;
 
 const Token = lib.Token;
@@ -193,7 +193,7 @@ fn bofSpan(self: *Self) lib.Span {
 }
 
 fn addExpectedTokenDiagnostic(self: *Self, expected: Token.Tag) Error!void {
-    const message = std.fmt.allocPrint(self.arena, "unexpected token, expected: {s}", .{@tagName(expected)}) catch return;
+    const message = self.arena.print("unexpected token, expected: {s}", .{@tagName(expected)}) catch return;
     const span = self.currentSpan();
     try self.addDiagnostic(message, span);
 }

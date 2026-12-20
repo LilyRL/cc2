@@ -1,5 +1,5 @@
-const std = @import("std");
 const lib = @import("../../root.zig");
+const std = @import("std");
 const assembly = lib.assembly;
 
 const fixups = @import("mod.zig");

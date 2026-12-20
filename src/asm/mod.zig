@@ -1,10 +1,10 @@
-const std = @import("std");
 const lib = @import("../root.zig");
+const std = @import("std");
 
+pub const emission = @import("emission.zig");
+pub const fixups = @import("fixups/mod.zig");
 const helper = @import("helper.zig");
 const lowering = @import("lowering.zig");
-pub const fixups = @import("fixups/mod.zig");
-pub const emission = @import("emission.zig");
 
 pub const Error = lib.AllocError;
 pub const lowerProgram = lowering.lowerProgram;
@@ -51,7 +51,7 @@ const ConstantContext = struct {
         };
     }
 
-    fn hashConstantValue(comptime T: type, tag: lib.Constant.Type, value: T) u64 {
+    fn hashConstantValue(T: type, tag: lib.Constant.Type, value: T) u64 {
         var hasher = std.hash.Wyhash.init(@backingInt(tag));
         hasher.update(std.mem.asBytes(&value));
         return hasher.final();

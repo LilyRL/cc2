@@ -1,5 +1,5 @@
-const std = @import("std");
 const lib = @import("../root.zig");
+const std = @import("std");
 
 pub const expr = @import("expr.zig");
 
@@ -362,9 +362,7 @@ const Preprocessor = struct {
     fn ensureArgumentCount(self: *Preprocessor, macro: Macro, found: usize, span: lib.Span) Error!void {
         if (found == macro.num_arguments) return;
 
-        const str = try std.fmt.allocPrint(
-            self.state.arena,
-            "wrong number of arguments passed to macro, expected {d}, found {d}",
+        const str = try self.state.arena.print("wrong number of arguments passed to macro, expected {d}, found {d}",
             .{ macro.num_arguments, found },
         );
         try self.state.diagnostics.addMessage(.preprocess, str, span);
@@ -685,10 +683,10 @@ const Preprocessor = struct {
         const path = try self.parseQuoted(arguements, directive_span);
 
         var resolved_path = path;
-        if (!std.fs.path.isAbsolute(path)) {
+        if (!std.Io.Dir.path.isAbsolute(path)) {
             if (self.state.files.get(directive_span.source.file_id)) |current_file| {
-                const dir = std.fs.path.dirname(current_file.path) orelse ".";
-                resolved_path = try std.fs.path.join(self.state.arena, &.{ dir, path });
+                const dir = std.Io.Dir.path.dirname(current_file.path) orelse ".";
+                resolved_path = try std.Io.Dir.path.join(self.state.arena, &.{ dir, path });
             }
         }
 
@@ -806,7 +804,7 @@ const Preprocessor = struct {
         defer tokens.deinit(self.gpa);
 
         if (tokens.items.len != 1) {
-            const message = try std.fmt.allocPrint(self.state.arena, "expected single {s}", .{description});
+            const message = try self.state.arena.print("expected single {s}", .{description});
             try self.state.diagnostics.addMessage(.preprocess, message, span);
             return Error.Invalid;
         }

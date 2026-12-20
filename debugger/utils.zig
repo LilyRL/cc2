@@ -364,8 +364,8 @@ fn tokenText(token: lib.Token, state: *const lib.State, arena: std.mem.Allocator
     return switch (token.tag) {
         .ident => |identifier| identifier.str,
         .literal => |constant| formatConstant(constant, arena),
-        .string => |string| std.fmt.allocPrint(arena, "\"{s}\"", .{string}),
-        .directive => |directive| std.fmt.allocPrint(arena, "#{s}{s}", .{ directive.name.str, directive.arguements }),
+        .string => |string| arena.print("\"{s}\"", .{string}),
+        .directive => |directive| arena.print("#{s}{s}", .{ directive.name.str, directive.arguements }),
         .int => "int",
         .long => "long",
         .void => "void",
@@ -571,7 +571,7 @@ fn typeName(ty: lib.Type, arena: std.mem.Allocator) ![]const u8 {
         .ulong => "ulong",
         .float => "float",
         .double => "double",
-        .pointer => |pointee| try std.fmt.allocPrint(arena, "*{s}", .{try typeName(pointee.*, arena)}),
+        .pointer => |pointee| try arena.print("*{s}", .{try typeName(pointee.*, arena)}),
         .function => "function",
     };
 }
@@ -582,41 +582,41 @@ fn literalData(arena: std.mem.Allocator, constant: lib.Constant, list: *std.Arra
     switch (constant) {
         .int => |value| {
             const bits: u32 = @bitCast(value);
-            try list.append(arena, .{ .key = "value", .value = try std.fmt.allocPrint(arena, "{d}", .{value}) });
-            try list.append(arena, .{ .key = "binary", .value = try std.fmt.allocPrint(arena, "0b{b:0>32}", .{bits}) });
-            try list.append(arena, .{ .key = "octal", .value = try std.fmt.allocPrint(arena, "0o{o:0>11}", .{bits}) });
-            try list.append(arena, .{ .key = "hex", .value = try std.fmt.allocPrint(arena, "0x{x:0>8}", .{bits}) });
+            try list.append(arena, .{ .key = "value", .value = try arena.print("{d}", .{value}) });
+            try list.append(arena, .{ .key = "binary", .value = try arena.print("0b{b:0>32}", .{bits}) });
+            try list.append(arena, .{ .key = "octal", .value = try arena.print("0o{o:0>11}", .{bits}) });
+            try list.append(arena, .{ .key = "hex", .value = try arena.print("0x{x:0>8}", .{bits}) });
         },
         .uint => |value| {
-            try list.append(arena, .{ .key = "value", .value = try std.fmt.allocPrint(arena, "{d}", .{value}) });
-            try list.append(arena, .{ .key = "binary", .value = try std.fmt.allocPrint(arena, "0b{b:0>32}", .{value}) });
-            try list.append(arena, .{ .key = "octal", .value = try std.fmt.allocPrint(arena, "0o{o:0>11}", .{value}) });
-            try list.append(arena, .{ .key = "hex", .value = try std.fmt.allocPrint(arena, "0x{x:0>8}", .{value}) });
+            try list.append(arena, .{ .key = "value", .value = try arena.print("{d}", .{value}) });
+            try list.append(arena, .{ .key = "binary", .value = try arena.print("0b{b:0>32}", .{value}) });
+            try list.append(arena, .{ .key = "octal", .value = try arena.print("0o{o:0>11}", .{value}) });
+            try list.append(arena, .{ .key = "hex", .value = try arena.print("0x{x:0>8}", .{value}) });
         },
         .long => |value| {
             const bits: u64 = @bitCast(value);
-            try list.append(arena, .{ .key = "value", .value = try std.fmt.allocPrint(arena, "{d}", .{value}) });
-            try list.append(arena, .{ .key = "binary", .value = try std.fmt.allocPrint(arena, "0b{b:0>64}", .{bits}) });
-            try list.append(arena, .{ .key = "octal", .value = try std.fmt.allocPrint(arena, "0o{o:0>22}", .{bits}) });
-            try list.append(arena, .{ .key = "hex", .value = try std.fmt.allocPrint(arena, "0x{x:0>16}", .{bits}) });
+            try list.append(arena, .{ .key = "value", .value = try arena.print("{d}", .{value}) });
+            try list.append(arena, .{ .key = "binary", .value = try arena.print("0b{b:0>64}", .{bits}) });
+            try list.append(arena, .{ .key = "octal", .value = try arena.print("0o{o:0>22}", .{bits}) });
+            try list.append(arena, .{ .key = "hex", .value = try arena.print("0x{x:0>16}", .{bits}) });
         },
         .ulong => |value| {
-            try list.append(arena, .{ .key = "value", .value = try std.fmt.allocPrint(arena, "{d}", .{value}) });
-            try list.append(arena, .{ .key = "binary", .value = try std.fmt.allocPrint(arena, "0b{b:0>64}", .{value}) });
-            try list.append(arena, .{ .key = "octal", .value = try std.fmt.allocPrint(arena, "0o{o:0>22}", .{value}) });
-            try list.append(arena, .{ .key = "hex", .value = try std.fmt.allocPrint(arena, "0x{x:0>16}", .{value}) });
+            try list.append(arena, .{ .key = "value", .value = try arena.print("{d}", .{value}) });
+            try list.append(arena, .{ .key = "binary", .value = try arena.print("0b{b:0>64}", .{value}) });
+            try list.append(arena, .{ .key = "octal", .value = try arena.print("0o{o:0>22}", .{value}) });
+            try list.append(arena, .{ .key = "hex", .value = try arena.print("0x{x:0>16}", .{value}) });
         },
         .float => |value| {
             const bits: u32 = @bitCast(value);
-            try list.append(arena, .{ .key = "value", .value = try std.fmt.allocPrint(arena, "{d}", .{value}) });
-            try list.append(arena, .{ .key = "binary", .value = try std.fmt.allocPrint(arena, "0b{b:0>32}", .{bits}) });
-            try list.append(arena, .{ .key = "hex", .value = try std.fmt.allocPrint(arena, "0x{x:0>8}", .{bits}) });
+            try list.append(arena, .{ .key = "value", .value = try arena.print("{d}", .{value}) });
+            try list.append(arena, .{ .key = "binary", .value = try arena.print("0b{b:0>32}", .{bits}) });
+            try list.append(arena, .{ .key = "hex", .value = try arena.print("0x{x:0>8}", .{bits}) });
         },
         .double => |value| {
             const bits: u64 = @bitCast(value);
-            try list.append(arena, .{ .key = "value", .value = try std.fmt.allocPrint(arena, "{d}", .{value}) });
-            try list.append(arena, .{ .key = "binary", .value = try std.fmt.allocPrint(arena, "0b{b:0>64}", .{bits}) });
-            try list.append(arena, .{ .key = "hex", .value = try std.fmt.allocPrint(arena, "0x{x:0>16}", .{bits}) });
+            try list.append(arena, .{ .key = "value", .value = try arena.print("{d}", .{value}) });
+            try list.append(arena, .{ .key = "binary", .value = try arena.print("0b{b:0>64}", .{bits}) });
+            try list.append(arena, .{ .key = "hex", .value = try arena.print("0x{x:0>16}", .{bits}) });
         },
     }
 }
@@ -890,7 +890,7 @@ fn emitAstExpr(b: *Builder, expr: *const lib.ast.Expr) std.mem.Allocator.Error!v
             try b.exprSimple(")", hl_operator, expr, "call");
         },
         .builtin => |builtin| {
-            const name = try std.fmt.allocPrint(b.arena, "__builtin_{s}", .{@tagName(builtin.builtin)});
+            const name = try b.arena.print("__builtin_{s}", .{@tagName(builtin.builtin)});
             try b.exprSimple(name, hl_instruction, expr, "builtin");
             try b.exprSimple("(", hl_operator, expr, "builtin");
             for (builtin.args, 0..) |arg, i| {
@@ -1345,9 +1345,9 @@ fn registerName(arena: std.mem.Allocator, register: lib.assembly.Register) ![]co
         .base_pointer => "%rbp",
         else => blk: {
             if (register.xmmNumber()) |number| {
-                break :blk try std.fmt.allocPrint(arena, "%xmm{}", .{number});
+                break :blk try arena.print("%xmm{}", .{number});
             }
-            break :blk try std.fmt.allocPrint(arena, "%{s}", .{@tagName(register)});
+            break :blk try arena.print("%{s}", .{@tagName(register)});
         },
     };
 }
@@ -1367,7 +1367,7 @@ fn emitAsmOperand(b: *Builder, operand: lib.assembly.Operand, span: lib.Span) !v
             const constant: lib.Constant = .{ .long = value };
             var extras = std.ArrayList(TokenData).empty;
             try literalData(b.arena, constant, &extras, null);
-            const text = try std.fmt.allocPrint(b.arena, "${d}", .{value});
+            const text = try b.arena.print("${d}", .{value});
             try b.tokenWithSpan(text, hl_literal, span, "immediate", extras.items);
         },
         .reg => |register| {
@@ -1379,11 +1379,11 @@ fn emitAsmOperand(b: *Builder, operand: lib.assembly.Operand, span: lib.Span) !v
             try b.tokenWithSpan(identifier.str, hl_ident, span, "pseudoregister", &extras);
         },
         .data => |identifier| {
-            const text = try std.fmt.allocPrint(b.arena, "{s}(%rip)", .{identifier.str});
+            const text = try b.arena.print("{s}(%rip)", .{identifier.str});
             try b.simple(text, hl_ident, span, "data");
         },
         .constant => |identifier| {
-            const text = try std.fmt.allocPrint(b.arena, ".L{s}(%rip)", .{identifier.str});
+            const text = try b.arena.print(".L{s}(%rip)", .{identifier.str});
             try b.simple(text, hl_ident, span, "constant");
         },
         .memory => |memory| {
@@ -1391,7 +1391,7 @@ fn emitAsmOperand(b: *Builder, operand: lib.assembly.Operand, span: lib.Span) !v
                 const constant: lib.Constant = .{ .long = memory.offset };
                 var extras = std.ArrayList(TokenData).empty;
                 try literalData(b.arena, constant, &extras, null);
-                const text = try std.fmt.allocPrint(b.arena, "{d}", .{memory.offset});
+                const text = try b.arena.print("{d}", .{memory.offset});
                 try b.tokenWithSpan(text, hl_literal, span, "memory_offset", extras.items);
             }
             try b.simple("(", hl_operator, span, "memory");
@@ -1415,7 +1415,7 @@ fn emitAsmInstruction(b: *Builder, instruction: lib.assembly.Instruction, indent
             try emitAsmOperand(b, lea.dst, span);
         },
         .mov => |mov| {
-            const name = try std.fmt.allocPrint(b.arena, "mov{s}", .{asmTypeSuffix(mov.ty)});
+            const name = try b.arena.print("mov{s}", .{asmTypeSuffix(mov.ty)});
             try b.simple(name, hl_instruction, span, "mov");
             try b.space(1);
             try emitAsmOperand(b, mov.src, span);
@@ -1445,14 +1445,14 @@ fn emitAsmInstruction(b: *Builder, instruction: lib.assembly.Instruction, indent
                 .negate => "neg",
                 .not => "not",
             };
-            const name = try std.fmt.allocPrint(b.arena, "{s}{s}", .{ op_name, asmTypeSuffix(unary.ty) });
+            const name = try b.arena.print("{s}{s}", .{ op_name, asmTypeSuffix(unary.ty) });
             try b.simple(name, hl_instruction, span, "unary");
             try b.space(1);
             try emitAsmOperand(b, unary.operand, span);
         },
         .binary => |binary| {
             const op_name = binary.operator.intOpStr() orelse binary.operator.floatOpStr() orelse @tagName(binary.operator);
-            const name = try std.fmt.allocPrint(b.arena, "{s}{s}", .{ op_name, asmTypeSuffix(binary.ty) });
+            const name = try b.arena.print("{s}{s}", .{ op_name, asmTypeSuffix(binary.ty) });
             try b.simple(name, hl_instruction, span, "binary");
             try b.space(1);
             try emitAsmOperand(b, binary.src, span);
@@ -1461,13 +1461,13 @@ fn emitAsmInstruction(b: *Builder, instruction: lib.assembly.Instruction, indent
             try emitAsmOperand(b, binary.dst, span);
         },
         .zero_out => |zero_out| {
-            const name = try std.fmt.allocPrint(b.arena, "zero_out{s}", .{asmTypeSuffix(zero_out.ty)});
+            const name = try b.arena.print("zero_out{s}", .{asmTypeSuffix(zero_out.ty)});
             try b.simple(name, hl_instruction, span, "zero_out");
             try b.space(1);
             try emitAsmOperand(b, zero_out.operand, span);
         },
         .cmp => |cmp| {
-            const name = try std.fmt.allocPrint(b.arena, "cmp{s}", .{asmTypeSuffix(cmp.ty)});
+            const name = try b.arena.print("cmp{s}", .{asmTypeSuffix(cmp.ty)});
             try b.simple(name, hl_instruction, span, "cmp");
             try b.space(1);
             try emitAsmOperand(b, cmp.lhs, span);
@@ -1476,13 +1476,13 @@ fn emitAsmInstruction(b: *Builder, instruction: lib.assembly.Instruction, indent
             try emitAsmOperand(b, cmp.rhs, span);
         },
         .idiv => |idiv| {
-            const name = try std.fmt.allocPrint(b.arena, "idiv{s}", .{asmTypeSuffix(idiv.ty)});
+            const name = try b.arena.print("idiv{s}", .{asmTypeSuffix(idiv.ty)});
             try b.simple(name, hl_instruction, span, "idiv");
             try b.space(1);
             try emitAsmOperand(b, idiv.operand, span);
         },
         .div => |div| {
-            const name = try std.fmt.allocPrint(b.arena, "div{s}", .{asmTypeSuffix(div.ty)});
+            const name = try b.arena.print("div{s}", .{asmTypeSuffix(div.ty)});
             try b.simple(name, hl_instruction, span, "div");
             try b.space(1);
             try emitAsmOperand(b, div.operand, span);
@@ -1500,13 +1500,13 @@ fn emitAsmInstruction(b: *Builder, instruction: lib.assembly.Instruction, indent
             try b.simple(target.str, hl_ident, span, "label");
         },
         .jump_cc => |jump| {
-            const name = try std.fmt.allocPrint(b.arena, "j{s}", .{jump.cc.format()});
+            const name = try b.arena.print("j{s}", .{jump.cc.format()});
             try b.simple(name, hl_instruction, span, "jump_cc");
             try b.space(1);
             try b.simple(jump.target.str, hl_ident, span, "label");
         },
         .set_cc => |set| {
-            const name = try std.fmt.allocPrint(b.arena, "set{s}", .{set.cc.format()});
+            const name = try b.arena.print("set{s}", .{set.cc.format()});
             try b.simple(name, hl_instruction, span, "set_cc");
             try b.space(1);
             try emitAsmOperand(b, set.operand, span);
@@ -1557,7 +1557,7 @@ pub fn formatAssembly(program: *const lib.assembly.Program, state: *const lib.St
         try b.space(1);
         try b.simple("align", hl_keyword, null, "variable");
         try b.simple("=", hl_operator, null, "variable");
-        const align_text = try std.fmt.allocPrint(arena, "{d}", .{variable.alignment});
+        const align_text = try arena.print("{d}", .{variable.alignment});
         try b.simple(align_text, hl_literal, null, "variable");
         try b.newline(2);
     }
@@ -1570,7 +1570,7 @@ pub fn formatAssembly(program: *const lib.assembly.Program, state: *const lib.St
         try b.space(1);
         try b.simple("align", hl_keyword, null, "constant");
         try b.simple("=", hl_operator, null, "constant");
-        const align_text = try std.fmt.allocPrint(arena, "{d}", .{constant.alignment});
+        const align_text = try arena.print("{d}", .{constant.alignment});
         try b.simple(align_text, hl_literal, null, "constant");
         try b.newline(2);
     }

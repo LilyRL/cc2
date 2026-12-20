@@ -1,5 +1,5 @@
-const std = @import("std");
 const lib = @import("root.zig");
+const std = @import("std");
 const Span = lib.Span;
 const ansi = lib.ansi;
 

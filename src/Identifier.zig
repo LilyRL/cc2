@@ -1,5 +1,5 @@
-const std = @import("std");
 const lib = @import("root.zig");
+const std = @import("std");
 const Identifier = @This();
 
 str: []const u8,
@@ -22,7 +22,7 @@ pub const Context = struct {
     }
 };
 
-pub fn HashMap(comptime V: type) type {
+pub fn HashMap(V: type) type {
     return std.HashMap(Identifier, V, Context, std.hash_map.default_max_load_percentage);
 }
 

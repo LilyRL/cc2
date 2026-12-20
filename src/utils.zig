@@ -18,7 +18,7 @@ pub fn customEql(T: type, a: []const T, b: []const T) bool {
     return true;
 }
 
-pub fn sliceContains(comptime T: type, haystack: []const T, needle: T) bool {
+pub fn sliceContains(T: type, haystack: []const T, needle: T) bool {
     for (haystack) |thing| {
         if (thing == needle) {
             return true;
@@ -27,7 +27,7 @@ pub fn sliceContains(comptime T: type, haystack: []const T, needle: T) bool {
     return false;
 }
 
-pub fn bruteForceDuplicateCheck(comptime T: type, haystack: []const T) bool {
+pub fn bruteForceDuplicateCheck(T: type, haystack: []const T) bool {
     for (haystack, 0..) |thing, i| {
         for (haystack[i + 1 ..]) |other| {
             if (thing == other) {
@@ -62,15 +62,15 @@ pub fn binarySearch(items: []const usize, needle: usize) usize {
     return result;
 }
 
-pub fn StaticArrayList(T: type, comptime N: usize) type {
+pub fn StaticArrayList(T: type, comptime n: usize) type {
     return struct {
         len: usize = 0,
-        items: [N]T = undefined,
+        items: [n]T = undefined,
 
         const Self = @This();
 
         pub const empty = Self{};
-        pub const capacity: usize = N;
+        pub const capacity: usize = n;
 
         pub fn appendUnchecked(self: *Self, item: T) void {
             self.items[self.len] = item;
@@ -78,7 +78,7 @@ pub fn StaticArrayList(T: type, comptime N: usize) type {
         }
 
         pub fn append(self: *Self, item: T) error{Full}!void {
-            if (self.len == N) {
+            if (self.len == n) {
                 return error.Full;
             } else {
                 self.items[self.len] = item;

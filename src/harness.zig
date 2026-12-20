@@ -1,5 +1,5 @@
-const std = @import("std");
 const lib = @import("root.zig");
+const std = @import("std");
 
 const Io = std.Io;
 
@@ -100,7 +100,7 @@ fn removeIntermediates(io: std.Io, assembly_path: []const u8) void {
     const cwd = std.Io.Dir.cwd();
     cwd.deleteFile(io, assembly_path) catch {};
 
-    if (std.fs.path.dirname(assembly_path)) |dir| {
+    if (std.Io.Dir.path.dirname(assembly_path)) |dir| {
         if (dir.len != 0) cwd.deleteDir(io, dir) catch {
             // we dont want to delete it if it's nonempty
         };
@@ -119,7 +119,7 @@ fn attempt(
     };
 }
 
-fn Payload(comptime T: type) type {
+fn Payload(T: type) type {
     return @typeInfo(T).error_union.payload;
 }
 

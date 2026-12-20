@@ -1,7 +1,7 @@
-const std = @import("std");
+const helper = @import("helper.zig");
 const lib = @import("../root.zig");
 const mod = @import("mod.zig");
-const helper = @import("helper.zig");
+const std = @import("std");
 
 pub const Error = mod.Error;
 const Program = mod.Program;
@@ -530,15 +530,15 @@ fn classifyArguements(
     T: type,
     args: []const T,
     state: *lib.State,
-    value_fn: fn (T) lib.tacky.Value,
-    is_float_fn: fn (T, *lib.State) bool,
+    valueFn: fn (T) lib.tacky.Value,
+    isFloatFn: fn (T, *lib.State) bool,
 ) Error!ClassifiedArguements {
     const int_regs = 6;
     const float_regs = 8;
 
     var counts: struct { int: usize = 0, float: usize = 0, stack: usize = 0 } = .{};
     for (args) |arg| {
-        if (is_float_fn(arg, state)) {
+        if (isFloatFn(arg, state)) {
             if (counts.float < float_regs) {
                 counts.float += 1;
             } else {
@@ -561,9 +561,9 @@ fn classifyArguements(
 
     var next: struct { int: usize = 0, float: usize = 0, stack: usize = 0 } = .{};
     for (args) |arg| {
-        const value = value_fn(arg);
+        const value = valueFn(arg);
 
-        if (is_float_fn(arg, state)) {
+        if (isFloatFn(arg, state)) {
             if (next.float < float_regs) {
                 result.float[next.float] = value;
                 next.float += 1;

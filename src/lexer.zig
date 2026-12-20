@@ -229,12 +229,12 @@ pub const Lexer = struct {
     }
 
     fn printDiagnostic(self: *Self, comptime fmt: []const u8, args: anytype, span: Span) lib.AllocError!void {
-        const str = try std.fmt.allocPrint(self.arena, fmt, args);
+        const str = try self.arena.print(fmt, args);
         try self.addDiagnostic(str, span);
     }
 
     fn unexpectedCharacter(self: *Self, char: u8) lib.AllocError!void {
-        const message = try std.fmt.allocPrint(self.arena, "Unexpected character: {c}", .{char});
+        const message = try self.arena.print("Unexpected character: {c}", .{char});
         try self.addDiagnostic(message, self.newSpan(self.start, self.current));
     }
 
@@ -368,7 +368,7 @@ pub const Lexer = struct {
         }
 
         const suffix = self.input[suffix_start..self.current];
-        const candidate_types = classify_number(suffix, is_decimal, is_float) catch |e| switch (e) {
+        const candidate_types = classifyNumber(suffix, is_decimal, is_float) catch |e| switch (e) {
             error.invalid_float_suffix => {
                 try self.addDiagnostic("invalid float suffix", self.newSpan(suffix_start, self.current));
                 return error.Invalid;
@@ -419,7 +419,7 @@ pub const Lexer = struct {
 
         var constant: ?Constant = null;
         for (candidate_types) |ty| {
-            if (max_value_of_type(ty) >= magnitude) {
+            if (maxValueOfType(ty) >= magnitude) {
                 constant = switch (ty) {
                     .int => Constant{ .int = @intCast(magnitude) },
                     .uint => Constant{ .uint = @intCast(magnitude) },
@@ -831,7 +831,7 @@ const NumSuffix = enum {
     }
 };
 
-fn literal_type_candidates(suffix: NumSuffix, is_decimal: bool, is_float: bool) NumLiteralError![]const Constant.Type {
+fn literalTypeCandidates(suffix: NumSuffix, is_decimal: bool, is_float: bool) NumLiteralError![]const Constant.Type {
     if (is_float) {
         switch (suffix) {
             .float => return &[_]Constant.Type{.float},
@@ -853,7 +853,7 @@ fn literal_type_candidates(suffix: NumSuffix, is_decimal: bool, is_float: bool) 
     }
 }
 
-fn max_value_of_type(t: Constant.Type) u128 {
+fn maxValueOfType(t: Constant.Type) u128 {
     const m = std.math.maxInt;
 
     switch (t) {
@@ -865,7 +865,7 @@ fn max_value_of_type(t: Constant.Type) u128 {
     }
 }
 
-fn classify_number(suffix: []const u8, is_decimal: bool, is_float: bool) NumLiteralError![]const Constant.Type {
+fn classifyNumber(suffix: []const u8, is_decimal: bool, is_float: bool) NumLiteralError![]const Constant.Type {
     const parsed_suffix = try NumSuffix.parse(suffix);
-    return literal_type_candidates(parsed_suffix, is_decimal, is_float);
+    return literalTypeCandidates(parsed_suffix, is_decimal, is_float);
 }

@@ -1,6 +1,6 @@
-const std = @import("std");
 const lib = @import("../root.zig");
 const mod = @import("mod.zig");
+const std = @import("std");
 
 const Instruction = mod.Instruction;
 const ConstantMap = mod.ConstantMap;

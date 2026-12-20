@@ -1,7 +1,7 @@
-const std = @import("std");
-const builtin = @import("builtin");
 const ArguementParser = @import("args");
+const builtin = @import("builtin");
 const lib = @import("cc2");
+const std = @import("std");
 
 const Stage = enum { lex, parse, validate, tacky, codegen, run };
 
@@ -342,7 +342,7 @@ pub fn main(init: std.process.Init) !u8 {
     const options = ArguementParser.parseForCurrentProcess(Options, init, .print) catch return 1;
     defer options.deinit();
 
-    const tests_path = try std.fs.path.resolveAlloc(arena, &.{options.options.tests});
+    const tests_path = try std.Io.Dir.path.resolveAlloc(arena, &.{options.options.tests});
     const max_chapter = options.options.chapter;
     const stage = options.options.stage;
 
@@ -391,7 +391,7 @@ fn collectTests(
     var tests: std.ArrayList(Test) = .empty;
 
     for (1..max_chapter + 1) |chapter| {
-        const dirname = try std.fmt.allocPrint(arena, "{s}/chapter_{d}", .{ path, chapter });
+        const dirname = try arena.print("{s}/chapter_{d}", .{ path, chapter });
         var dir = try std.Io.Dir.cwd().openDir(io, dirname, .{ .iterate = true });
         defer dir.close(io);
 
@@ -403,7 +403,7 @@ fn collectTests(
             if (!std.mem.endsWith(u8, entry.basename, ".c")) continue;
             if (pathHasComponent(entry.path, "helper_libs")) continue;
 
-            const full_path = try std.fs.path.join(arena, &.{ dirname, entry.path });
+            const full_path = try std.Io.Dir.path.join(arena, &.{ dirname, entry.path });
             const contents = try std.Io.Dir.cwd().readFileAlloc(io, full_path, arena, .unlimited);
             const manifest = try parseManifest(arena, contents);
 
@@ -412,15 +412,13 @@ fn collectTests(
             var libraries: std.ArrayList(Library) = .empty;
             for (manifest.required_libraries) |library_path| {
                 try libraries.append(arena, .{
-                    .path = try std.fs.path.join(arena, &.{ path, library_path }),
+                    .path = try std.Io.Dir.path.join(arena, &.{ path, library_path }),
                     .ty = .c,
                 });
             }
             for (manifest.assembly_libraries) |library_path| {
                 try libraries.append(arena, .{
-                    .path = try std.fmt.allocPrint(
-                        arena,
-                        "{s}/{s}_{s}.s",
+                    .path = try arena.print("{s}/{s}_{s}.s",
                         .{ path, library_path, assemblySuffix() },
                     ),
                     .ty = .assembly,
@@ -428,9 +426,7 @@ fn collectTests(
             }
 
             if (pathHasComponent(entry.path, "libraries")) {
-                const relative_path = try std.fmt.allocPrint(
-                    arena,
-                    "chapter_{d}/{s}",
+                const relative_path = try arena.print("chapter_{d}/{s}",
                     .{ chapter, entry.path },
                 );
                 const counterpart = if (std.mem.endsWith(u8, relative_path, "_client.c"))
@@ -439,7 +435,7 @@ fn collectTests(
                     try replaceSuffix(arena, relative_path, ".c", "_client.c");
 
                 try libraries.append(arena, .{
-                    .path = try std.fs.path.join(arena, &.{ path, counterpart }),
+                    .path = try std.Io.Dir.path.join(arena, &.{ path, counterpart }),
                     .ty = .c,
                 });
             }
@@ -479,7 +475,7 @@ fn parseManifest(arena: std.mem.Allocator, contents: []const u8) !Manifest {
         if (!std.mem.startsWith(u8, line, "//")) break;
 
         const comment = std.mem.trim(u8, line[2..], " \t");
-        const colon = std.mem.indexOfScalar(u8, comment, ':') orelse break;
+        const colon = std.mem.findScalar(u8, comment, ':') orelse break;
         const key = std.mem.trim(u8, comment[0..colon], " \t");
         const value = std.mem.trim(u8, comment[colon + 1 ..], " \t");
 
@@ -529,7 +525,7 @@ fn parseShouldFail(value: []const u8) !Test.ShouldFail {
 }
 
 fn pathHasComponent(path: []const u8, component: []const u8) bool {
-    var components = std.mem.splitScalar(u8, path, std.fs.path.sep);
+    var components = std.mem.splitScalar(u8, path, std.Io.Dir.path.sep);
     while (components.next()) |part| {
         if (std.mem.eql(u8, part, component)) return true;
     }
@@ -543,9 +539,7 @@ fn replaceSuffix(
     new_suffix: []const u8,
 ) ![]const u8 {
     std.debug.assert(std.mem.endsWith(u8, path, old_suffix));
-    return std.fmt.allocPrint(
-        allocator,
-        "{s}{s}",
+    return allocator.print("{s}{s}",
         .{ path[0 .. path.len - old_suffix.len], new_suffix },
     );
 }
@@ -555,7 +549,7 @@ fn assemblySuffix() []const u8 {
 }
 
 fn determineShouldFail(path: []const u8) Test.ShouldFail {
-    var components = std.mem.splitScalar(u8, path, std.fs.path.sep);
+    var components = std.mem.splitScalar(u8, path, std.Io.Dir.path.sep);
     while (components.next()) |component| {
         if (std.mem.eql(u8, component, "valid")) return .no;
         if (std.mem.eql(u8, component, "invalid_lex")) return .lex;

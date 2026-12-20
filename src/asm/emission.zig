@@ -69,7 +69,7 @@ const Helper = struct {
         };
     }
 
-    fn _writeRegister(self: Helper, register: assembly.Register, size: usize) Error!void {
+    fn writeRegister(self: Helper, register: assembly.Register, size: usize) Error!void {
         if (register.xmmNumber()) |n| return self.writer.print("%xmm{}", .{n});
 
         const register_name: []const u8 = switch (register) {
@@ -164,10 +164,10 @@ const Helper = struct {
         try self.writer.writeAll(register_name);
     }
 
-    fn _writeOp(self: Helper, op: assembly.Operand, size: usize) Error!void {
+    fn writeOp(self: Helper, op: assembly.Operand, size: usize) Error!void {
         switch (op) {
             .imm => |i| try self.writer.print("${}", .{i}),
-            .reg => |register| try self._writeRegister(register, size),
+            .reg => |register| try self.writeRegister(register, size),
             .memory => |mem| {
                 if (mem.offset != 0) {
                     try self.writer.print("{d}(", .{mem.offset});
@@ -175,7 +175,7 @@ const Helper = struct {
                     try self.writer.writeAll("(");
                 }
 
-                try self._writeRegister(mem.reg, 8);
+                try self.writeRegister(mem.reg, 8);
                 try self.writer.writeAll(")");
             },
             .data => |data_name| try self.writer.print("{s}(%rip)", .{data_name.str}),
@@ -192,22 +192,22 @@ const Helper = struct {
 
     fn firstOp(self: Helper, op: assembly.Operand, ty: assembly.Type) Error!void {
         try self.writer.writeAll(" ");
-        try self._writeOp(op, ty.sizeBytes());
+        try self.writeOp(op, ty.sizeBytes());
     }
 
     fn firstOpSize(self: Helper, op: assembly.Operand, size: usize) Error!void {
         try self.writer.writeAll(" ");
-        try self._writeOp(op, size);
+        try self.writeOp(op, size);
     }
 
     fn nextOp(self: Helper, op: assembly.Operand, ty: assembly.Type) Error!void {
         try self.writer.writeAll(", ");
-        try self._writeOp(op, ty.sizeBytes());
+        try self.writeOp(op, ty.sizeBytes());
     }
 
     fn nextOpSize(self: Helper, op: assembly.Operand, size: usize) Error!void {
         try self.writer.writeAll(", ");
-        try self._writeOp(op, size);
+        try self.writeOp(op, size);
     }
 
     fn ops(self: Helper, operands: []const assembly.Operand, ty: assembly.Type) Error!void {

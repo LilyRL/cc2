@@ -350,7 +350,7 @@ pub const Switch = struct {
         }
     };
 
-    fn hashConstantValue(comptime T: type, tag: Constant.Type, value: T) u64 {
+    fn hashConstantValue(T: type, tag: Constant.Type, value: T) u64 {
         var hasher = std.hash.Wyhash.init(@backingInt(tag));
         hasher.update(std.mem.asBytes(&value));
         return hasher.final();

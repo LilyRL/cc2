@@ -1,5 +1,5 @@
-const std = @import("std");
 const lib = @import("root.zig");
+const std = @import("std");
 
 pub const Error = error{ InvalidArgs, OutOfMemory, HelpRequested } || lib.WriterError;
 
@@ -178,10 +178,10 @@ pub fn parse(in: std.process.Args, gpa: std.mem.Allocator, arena: std.mem.Alloca
     }
 
     if (args.output_path.len == 0) {
-        const stem = std.fs.path.stem(std.fs.path.basename(args.input_path));
+        const stem = std.Io.Dir.path.stem(std.Io.Dir.path.basename(args.input_path));
         const extention = if (args.generate_object) ".o" else "";
 
-        if (std.fs.path.dirname(args.input_path)) |dirname| {
+        if (std.Io.Dir.path.dirname(args.input_path)) |dirname| {
             args.output_path = try arena.print("{s}/{s}{s}", .{ dirname, stem, extention });
         } else {
             args.output_path = try arena.print("{s}{s}", .{ stem, extention });

@@ -100,11 +100,11 @@ pub const Constant = union(Constant.Type) {
         };
     }
 
-    fn truncateToUnsigned(comptime T: type, value: i128) T {
+    fn truncateToUnsigned(T: type, value: i128) T {
         return @truncate(@as(u128, @bitCast(value)));
     }
 
-    fn truncateToSigned(comptime T: type, value: i128) T {
+    fn truncateToSigned(T: type, value: i128) T {
         const U = switch (@bitSizeOf(T)) {
             32 => u32,
             64 => u64,

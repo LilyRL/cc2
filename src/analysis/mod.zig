@@ -2,9 +2,9 @@ const lib = @import("../root.zig");
 const std = @import("std");
 
 const declarations = @import("declarations.zig");
-const types = @import("types.zig");
 const initializers = @import("initializers.zig");
 const switch_cases = @import("switch.zig");
+const types = @import("types.zig");
 
 pub const resolveAllIdentifiers = declarations.resolveAllIdentifiers;
 pub const checkAllTypes = types.checkAllTypes;

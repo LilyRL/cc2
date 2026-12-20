@@ -459,7 +459,7 @@ const Parser = struct {
             else => {
                 const span = self.tokens.currentSpan();
                 if (self.tokens.peek()) |found| {
-                    const message = std.fmt.allocPrint(self.arena, "unexpected token: {s}, expected expression", .{@tagName(found.tag)}) catch "unexpected token";
+                    const message = self.arena.print("unexpected token: {s}, expected expression", .{@tagName(found.tag)}) catch "unexpected token";
                     try self.tokens.addDiagnostic(message, span);
                 } else {
                     try self.tokens.addDiagnostic("unexpected end of file, expected expression", span);

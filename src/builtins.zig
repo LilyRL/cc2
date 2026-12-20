@@ -1,5 +1,5 @@
-const std = @import("std");
 const lib = @import("root.zig");
+const std = @import("std");
 
 const Error = error{ OutOfMemory, Invalid };
 
@@ -116,13 +116,13 @@ const str_to_builtin: std.StaticStringMap(Builtin) = .initComptime(.{
 const infos: [2]BuiltinInfo = .{
     // isnan
     BuiltinInfo{
-        .is_valid = isnan_valid,
-        .body = isnan_body,
+        .is_valid = isnanValid,
+        .body = isnanBody,
     },
     // isinf
     BuiltinInfo{
-        .is_valid = isinf_valid,
-        .body = isinf_body,
+        .is_valid = isinfValid,
+        .body = isinfBody,
     },
 };
 
@@ -182,7 +182,7 @@ const ExpansionContext = struct {
     }
 };
 
-fn isnan_valid(types: []lib.Type, ctx: ValidateContext) Error!IsValidResult {
+fn isnanValid(types: []lib.Type, ctx: ValidateContext) Error!IsValidResult {
     if (types.len == 1 and types[0].isFloatingPoint()) {
         return .{
             .ret = .int,
@@ -194,7 +194,7 @@ fn isnan_valid(types: []lib.Type, ctx: ValidateContext) Error!IsValidResult {
     }
 }
 
-fn isnan_body(args: []lib.ast.FunctionParameter, ctx: ExpansionContext) lib.AllocError!lib.ast.Block {
+fn isnanBody(args: []lib.ast.FunctionParameter, ctx: ExpansionContext) lib.AllocError!lib.ast.Block {
     std.debug.assert(args.len == 1);
     const num = args[0];
 
@@ -210,7 +210,7 @@ fn isnan_body(args: []lib.ast.FunctionParameter, ctx: ExpansionContext) lib.Allo
     });
 }
 
-fn isinf_valid(types: []lib.Type, ctx: ValidateContext) Error!IsValidResult {
+fn isinfValid(types: []lib.Type, ctx: ValidateContext) Error!IsValidResult {
     if (types.len == 1 and types[0].isFloatingPoint()) {
         return .{
             .ret = .int,
@@ -222,7 +222,7 @@ fn isinf_valid(types: []lib.Type, ctx: ValidateContext) Error!IsValidResult {
     }
 }
 
-fn isinf_body(args: []lib.ast.FunctionParameter, ctx: ExpansionContext) lib.AllocError!lib.ast.Block {
+fn isinfBody(args: []lib.ast.FunctionParameter, ctx: ExpansionContext) lib.AllocError!lib.ast.Block {
     std.debug.assert(args.len == 1);
     const num = args[0];
 

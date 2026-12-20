@@ -1,12 +1,12 @@
 const std = @import("std");
 
+pub const CompilerArgs = @import("Args.zig");
 pub const Constant = @import("constant.zig").Constant;
-pub const Identifier = @import("Identifier.zig");
 pub const Diagnostic = @import("Diagnostics.zig");
+pub const Identifier = @import("Identifier.zig");
 pub const diagnostics = @import("Diagnostics.zig");
-pub const CompilerArgs = @import("args.zig");
 pub const Diagnostics = Diagnostic.Store;
-pub const File = @import("file.zig");
+pub const File = @import("File.zig");
 pub const FileId = File.FileId;
 pub const Files = File.Store;
 pub const Token = @import("lexer.zig").Token;
@@ -16,19 +16,19 @@ pub const Symbol = symbols.Symbol;
 pub const Type = types.Type;
 pub const Target = @import("Target.zig");
 
-pub const ast = @import("ast.zig");
-pub const types = @import("types.zig");
-pub const ansi = @import("ansi.zig");
-pub const utils = @import("utils.zig");
 pub const analysis = @import("analysis/mod.zig");
-pub const parser = @import("parser.zig");
+pub const ansi = @import("ansi.zig");
+pub const assembly = @import("asm/mod.zig");
+pub const ast = @import("ast.zig");
+pub const builtins = @import("builtins.zig");
+pub const harness = @import("harness.zig");
 pub const lexer = @import("lexer.zig");
+pub const parser = @import("parser.zig");
 pub const preprocessor = @import("preprocessor/mod.zig");
 pub const symbols = @import("symbols.zig");
 pub const tacky = @import("tacky/mod.zig");
-pub const assembly = @import("asm/mod.zig");
-pub const harness = @import("harness.zig");
-pub const builtins = @import("builtins.zig");
+pub const types = @import("types.zig");
+pub const utils = @import("utils.zig");
 
 pub const AllocError = std.mem.Allocator.Error;
 pub const WriterError = std.Io.Writer.Error;
@@ -100,7 +100,7 @@ pub const State = struct {
 
     pub fn writeAsmToFile(self: *State, program: *assembly.Program, name: []const u8) !void {
         const cwd = std.Io.Dir.cwd();
-        if (std.fs.path.dirname(name)) |dir| {
+        if (std.Io.Dir.path.dirname(name)) |dir| {
             if (dir.len != 0) try cwd.createDirPath(self.io, dir);
         }
 
@@ -122,7 +122,7 @@ pub const State = struct {
 
     pub const OpenFileError = AllocError || std.Io.Reader.Error || std.Io.File.OpenError || std.Io.File.LengthError;
     pub fn openFile(self: *State, name: []const u8) OpenFileError!FileId {
-        const canonical_path = try std.fs.path.resolveAlloc(self.gpa, &.{name});
+        const canonical_path = try std.Io.Dir.path.resolveAlloc(self.gpa, &.{name});
         defer self.gpa.free(canonical_path);
 
         if (self.files.path_to_id.get(canonical_path)) |id| {
