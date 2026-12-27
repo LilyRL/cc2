@@ -57,8 +57,6 @@ pub const State = struct {
             .target = Target{
                 .accurate_float_conversions = !args.fast_float_conversions,
                 .binary_format = args.binary_format,
-                .use_avx = args.use_avx,
-                .word_size = args.word_size,
             },
         };
     }

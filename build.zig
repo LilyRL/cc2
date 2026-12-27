@@ -87,13 +87,55 @@ pub fn build(b: *std.Build) void {
     });
     debugger.step.dependOn(&web_build.step);
 
+    const lzgui_dep = b.dependency("lzgui", .{
+        .target = target,
+        .optimize = optimize,
+    });
+    const lzgui_mod = lzgui_dep.module("lzgui");
+    const raylib_backend_mod = lzgui_dep.module("raylib_backend");
+    raylib_backend_mod.addImport("lzgui", lzgui_mod);
+    const raylib_dep = lzgui_dep.builder.dependency("raylib_zig", .{
+        .target = target,
+        .optimize = optimize,
+    });
+    const raylib_mod = raylib_dep.module("raylib");
+
+    const debugger_utils_mod = b.createModule(.{
+        .root_source_file = b.path("debugger/utils.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{
+            .{ .name = "cc2", .module = mod },
+        },
+    });
+
+    const debugger2_module = b.createModule(.{
+        .root_source_file = b.path("debugger2/main.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{
+            .{ .name = "cc2", .module = mod },
+            .{ .name = "lzgui", .module = lzgui_mod },
+            .{ .name = "raylib_backend", .module = raylib_backend_mod },
+            .{ .name = "raylib", .module = raylib_mod },
+            .{ .name = "debugger_utils", .module = debugger_utils_mod },
+        },
+    });
+
+    const debugger2 = b.addExecutable(.{
+        .name = "cc2_debugger2",
+        .root_module = debugger2_module,
+    });
+
     const install_exe = b.addInstallArtifact(exe, .{});
     const install_test_harness = b.addInstallArtifact(test_harness, .{});
     const install_debugger = b.addInstallArtifact(debugger, .{});
+    const install_debugger2 = b.addInstallArtifact(debugger2, .{});
 
     b.getInstallStep().dependOn(&install_exe.step);
     b.getInstallStep().dependOn(&install_test_harness.step);
     b.getInstallStep().dependOn(&install_debugger.step);
+    b.getInstallStep().dependOn(&install_debugger2.step);
 
     const run_step = b.step("run", "Run the app");
     const run_cmd = b.addRunArtifact(exe);
@@ -112,6 +154,12 @@ pub fn build(b: *std.Build) void {
     debugger_step.dependOn(&debugger_cmd.step);
     debugger_cmd.step.dependOn(&install_debugger.step);
     debugger_cmd.addPassthruArgs();
+
+    const debugger2_step = b.step("debug2", "Run the lzgui debugger");
+    const debugger2_cmd = b.addRunArtifact(debugger2);
+    debugger2_step.dependOn(&debugger2_cmd.step);
+    debugger2_cmd.step.dependOn(&install_debugger2.step);
+    debugger2_cmd.addPassthruArgs();
 
     const exe_tests = b.addTest(.{
         .root_module = exe.root_module,

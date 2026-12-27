@@ -37,8 +37,10 @@ pub fn checkAllTypes(program: *ast.Program, compiler_state: *lib.State) Error!vo
     }
 }
 
-fn checkGlobalVariableDeclaration(decl: *const ast.VariableDeclaration, state: State) Error!void {
-    var initial_value = try resolveInit(decl, state, .global);
+fn checkGlobalVariableDeclaration(decl_ptr: *const ast.VariableDeclaration, state: State) Error!void {
+    // Copy the declaration because checking its initializer may expand builtins and invalidate pointers into program.declarations.
+    const decl = decl_ptr.*;
+    var initial_value = try resolveInit(&decl, state, .global);
     var is_global = !(decl.storage_class == .static);
 
     if (state.symbols.get(decl.name)) |old_decl| {
@@ -152,6 +154,7 @@ fn checkLocalVariableDeclaration(decl: *ast.VariableDeclaration, state: State) E
 fn resolveInit(decl: *const ast.VariableDeclaration, state: State, scope: lib.symbols.Scope) Error!lib.symbols.InitialValue {
     if (decl.init) |expr| {
         try checkExpr(expr, state);
+        try wrapImplicitCast(expr, decl.ty, state.arena, state.diagnostics);
         return .{ .pending = expr };
     } else if (scope == .global and decl.storage_class == .@"extern") {
         return .none;

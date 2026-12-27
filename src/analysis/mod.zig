@@ -1,7 +1,6 @@
 const lib = @import("../root.zig");
 
 const declarations = @import("declarations.zig");
-const initializers = @import("initializers.zig");
 const switch_cases = @import("switch.zig");
 const types = @import("types.zig");
 
@@ -25,8 +24,6 @@ pub const stages = [_]Stage{
     .{ .name = "rename labels", .run = renameAllLabels },
     .{ .name = "check if gotos point somewhere valid", .run = checkIfAllGotosPointSomewhereValid },
     .{ .name = "collect switch cases", .run = switch_cases.collectAllSwitchCases },
-    // must be last
-    .{ .name = "evaluate pending initializers", .run = initializers.evaluatePendingInitializers },
 };
 
 pub fn runAnalysis(program: *lib.ast.Program, state: *lib.State) Error!void {

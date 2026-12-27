@@ -66,6 +66,10 @@ pub const StaticInit = union(enum) {
     ulong: u64,
     float: f32,
     double: f64,
+    reference_to: struct {
+        base: lib.Identifier,
+        offset: i32,
+    },
 
     pub fn fromConstant(constant: lib.Constant) StaticInit {
         return switch (constant) {
@@ -78,10 +82,37 @@ pub const StaticInit = union(enum) {
         };
     }
 
+    pub fn toConstant(self: StaticInit) lib.Constant {
+        return switch (self) {
+            .int => |i| .{ .int = i },
+            .uint => |u| .{ .uint = u },
+            .long => |l| .{ .long = l },
+            .ulong => |ul| .{ .ulong = ul },
+            .float => |f| .{ .float = f },
+            .double => |d| .{ .double = d },
+            .reference_to => @panic("cannot convert reference to constant"),
+        };
+    }
+
+    pub fn castToType(self: StaticInit, to: lib.Type) ?StaticInit {
+        return switch (self) {
+            .reference_to => switch (to) {
+                .pointer, .long, .ulong => self,
+                else => null,
+            },
+            else => blk: {
+                const constant = self.toConstant().castToType(to) orelse break :blk null;
+                break :blk fromConstant(constant);
+            },
+        };
+    }
+
     pub fn sizeBytes(self: StaticInit) usize {
         return switch (self) {
             .int, .uint, .float => 4,
             .long, .ulong, .double => 8,
+            // only support x86_64
+            .reference_to => 8,
         };
     }
 
@@ -93,6 +124,7 @@ pub const StaticInit = union(enum) {
             .ulong => |ul| ul == 0,
             .float => |f| f == 0.0,
             .double => |d| d == 0.0,
+            .reference_to => false,
         };
     }
 

@@ -9,8 +9,6 @@ pub const BinaryFormat = enum {
 const Target = @This();
 
 binary_format: BinaryFormat,
-word_size: usize,
-use_avx: bool,
 accurate_float_conversions: bool,
 
 pub fn writeDecoratedSymbol(self: Target, name: []const u8, global: bool, writer: *std.Io.Writer) lib.WriterError!void {

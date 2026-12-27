@@ -2,18 +2,16 @@ const lib = @import("../root.zig");
 const std = @import("std");
 const tacky = lib.tacky;
 const Constant = lib.Constant;
+const StaticInit = lib.symbols.StaticInit;
 
 pub const Error = error{ Invalid, OutOfMemory };
 
 pub const Mode = enum {
-    strict,
-    simplify,
-    emulator,
     initializer,
 };
 
 pub const Environment = struct {
-    variables: lib.Identifier.HashMap(Constant),
+    variables: lib.Identifier.HashMap(StaticInit),
     diagnostics: *lib.Diagnostics,
     arena: std.mem.Allocator,
     functions: lib.Identifier.HashMap(tacky.Function),
@@ -26,12 +24,12 @@ pub const Environment = struct {
 
     pub fn new(state: *lib.State) Environment {
         return .{
-            .variables = lib.Identifier.HashMap(Constant).init(state.gpa),
+            .variables = lib.Identifier.HashMap(StaticInit).init(state.gpa),
             .diagnostics = &state.diagnostics,
             .arena = state.arena,
             .functions = lib.Identifier.HashMap(tacky.Function).init(state.gpa),
             .state = state,
-            .mode = .emulator,
+            .mode = .initializer,
             .i = 0,
             .instructions = &.{},
             .label_map = lib.Identifier.HashMap(usize).init(state.gpa),
@@ -62,12 +60,7 @@ pub const Environment = struct {
         }
     }
 
-    pub fn run(self: *Environment) Error!?Constant {
-        return self.runAs(.emulator);
-    }
-
-    pub fn runAs(self: *Environment, mode: Mode) Error!?Constant {
-        self.mode = mode;
+    pub fn run(self: *Environment) Error!?StaticInit {
         while (self.i < self.instructions.len) : (self.i += 1) {
             if (try self.runInstruction(self.instructions[self.i])) |return_value| {
                 return return_value;
@@ -77,20 +70,18 @@ pub const Environment = struct {
         return null;
     }
 
-    pub fn evalStrict(self: *Environment) Error!void {
-        self.mode = .strict;
-        while (self.i < self.instructions.len) : (self.i += 1) {
-            if (try self.runInstruction(self.instructions[self.i])) |return_value| {
-                return return_value;
-            }
-        }
+    pub fn runAs(self: *Environment, mode: Mode) Error!?StaticInit {
+        self.mode = mode;
+        return self.run();
     }
 
-    fn runInstruction(self: *Environment, instruction: tacky.Instruction) Error!?Constant {
+    fn runInstruction(self: *Environment, instruction: tacky.Instruction) Error!?StaticInit {
+        std.debug.assert(self.mode == .initializer);
+
         const span = instruction.span;
         switch (instruction.tag) {
             .ret => |value| return self.getValue(value),
-            .unary => |u| try self.evalUnary(u),
+            .unary => |u| try self.evalUnary(u, span),
             .binary => |b| try self.evalBinary(b, span),
             .copy => |c| {
                 const dst = assertVariable(c.dst);
@@ -111,37 +102,42 @@ pub const Environment = struct {
                 }
             },
             .call => |call| {
-                if (self.mode == .emulator or self.mode == .initializer) {
-                    const func = self.getFunction(call.name);
-                    var inner_environment = Environment.new(self.state);
-                    defer inner_environment.deinit();
-                    try inner_environment.load(func.body.items);
+                const func = self.getFunction(call.name);
+                var inner_environment = Environment.new(self.state);
+                defer inner_environment.deinit();
+                try inner_environment.load(func.body.items);
 
-                    for (call.args, func.params) |arg, param| {
-                        const arg_value = (try self.getValue(arg)) orelse return null;
-                        try inner_environment.variables.put(param.name, arg_value);
-                    }
+                for (call.args, func.params) |arg, param| {
+                    const arg_value = (try self.getValue(arg)) orelse return null;
+                    try inner_environment.variables.put(param.name, arg_value);
+                }
 
-                    const maybe_result = try inner_environment.run();
-                    if (maybe_result) |res| {
-                        const dst = assertVariable(call.dst);
-                        try self.variables.put(dst, res);
-                    }
-                } else {
-                    try self.addDiagnostic("function calls are not supported in this context", instruction.span);
-                    return Error.Invalid;
+                const maybe_result = try inner_environment.run();
+                if (maybe_result) |res| {
+                    const dst = assertVariable(call.dst);
+                    try self.variables.put(dst, res);
                 }
             },
             .sign_extend, .truncate, .zero_extend, .convert => |s| {
                 const src = (try self.getValue(s.src)) orelse return null;
                 const dst = assertVariable(s.dst);
                 const output_type = self.state.symbols.get(dst).?.ty;
-                try self.variables.put(dst, src.cast(output_type.toConstantType()));
+                try self.variables.put(dst, try self.convertValue(src, output_type, span));
             },
-            .get_addr, .load, .store => {
-                try self.addDiagnostic("pointer operations are not supported in constant expressions", instruction.span);
-                return Error.Invalid;
+            .get_addr => |s| {
+                const src = switch (s.src) {
+                    .variable => |name| name,
+                    .constant => return self.failNotConstant(span),
+                };
+                const symbol = self.state.symbols.get(src) orelse return self.failNotConstant(span);
+                switch (symbol.attributes) {
+                    .static => {},
+                    else => return self.failNotConstant(span),
+                }
+                const dst = assertVariable(s.dst);
+                try self.variables.put(dst, .{ .reference_to = .{ .base = src, .offset = 0 } });
             },
+            .load, .store => return self.failNotConstant(span),
             .label, .comment => {},
         }
 
@@ -164,13 +160,19 @@ pub const Environment = struct {
         }
     }
 
-    fn evalUnary(self: *Environment, u: tacky.Instruction.Unary) Error!void {
+    fn evalUnary(self: *Environment, u: tacky.Instruction.Unary, span: lib.Span) Error!void {
         const src = (try self.getValue(u.src)) orelse return;
         const dst = assertVariable(u.dst);
-        const new_value = switch (u.op) {
-            .bitwise_not => bitwiseNot(src),
-            .negate => negate(src),
-            .not => logicalNot(src),
+        const new_value: StaticInit = switch (u.op) {
+            .not => .{ .int = if (truthy(src)) 0 else 1 },
+            .bitwise_not, .negate => blk: {
+                const constant = asConstant(src) orelse return self.failNotConstant(span);
+                break :blk StaticInit.fromConstant(switch (u.op) {
+                    .bitwise_not => bitwiseNot(constant),
+                    .negate => negate(constant),
+                    .not => unreachable,
+                });
+            },
         };
 
         try self.variables.put(dst, new_value);
@@ -180,62 +182,112 @@ pub const Environment = struct {
         const lhs = (try self.getValue(b.lhs)) orelse return;
         const rhs = (try self.getValue(b.rhs)) orelse return;
         const dst = assertVariable(b.dst);
-        const new_value = switch (b.op) {
-            .add => add(lhs, rhs),
-            .sub => sub(lhs, rhs),
-            .mul => mul(lhs, rhs),
-            .div => div(lhs, rhs) catch |e| {
-                const diagnostic = switch (e) {
-                    error.ByZero => "attempted to compute division by 0",
-                    error.Overflow => "attempted to compute division with overflow",
+        const new_value: StaticInit = switch (b.op) {
+            .add => try self.addValues(lhs, rhs, span),
+            .sub => try self.subValues(lhs, rhs, span),
+            else => blk: {
+                const left = asConstant(lhs) orelse return self.failNotConstant(span);
+                const right = asConstant(rhs) orelse return self.failNotConstant(span);
+                const result: Constant = switch (b.op) {
+                    .mul => mul(left, right),
+                    .div => div(left, right) catch |e| {
+                        const diagnostic = switch (e) {
+                            error.ByZero => "attempted to compute division by 0",
+                            error.Overflow => "attempted to compute division with overflow",
+                        };
+                        try self.addDiagnostic(diagnostic, span);
+                        return Error.Invalid;
+                    },
+                    .mod => mod(left, right) catch |e| {
+                        const diagnostic = switch (e) {
+                            error.ByZero => "attempted to compute modulus by 0",
+                            error.Overflow => "attempted to compute modulus with overflow",
+                        };
+                        try self.addDiagnostic(diagnostic, span);
+                        return Error.Invalid;
+                    },
+                    .shl => shl(left, right) catch |e| {
+                        const msg = shiftErrorToString(e);
+                        try self.addDiagnostic(msg, span);
+                        return Error.Invalid;
+                    },
+                    .shr => shr(left, right) catch |e| {
+                        const msg = shiftErrorToString(e);
+                        try self.addDiagnostic(msg, span);
+                        return Error.Invalid;
+                    },
+                    .bit_and => bitAnd(left, right),
+                    .bit_xor => bitXor(left, right),
+                    .bit_or => bitOr(left, right),
+                    .eq => eq(left, right),
+                    .ne => ne(left, right),
+                    .lt => lt(left, right),
+                    .le => le(left, right),
+                    .gt => gt(left, right),
+                    .ge => ge(left, right),
+                    .add, .sub => unreachable,
                 };
-                try self.addDiagnostic(diagnostic, span);
-                return Error.Invalid;
+                break :blk StaticInit.fromConstant(result);
             },
-            .mod => mod(lhs, rhs) catch |e| {
-                const diagnostic = switch (e) {
-                    error.ByZero => "attempted to compute modulus by 0",
-                    error.Overflow => "attempted to compute modulus with overflow",
-                };
-                try self.addDiagnostic(diagnostic, span);
-                return Error.Invalid;
-            },
-            .shl => shl(lhs, rhs) catch |e| {
-                const msg = shiftErrorToString(e);
-                try self.addDiagnostic(msg, span);
-                return Error.Invalid;
-            },
-            .shr => shr(lhs, rhs) catch |e| {
-                const msg = shiftErrorToString(e);
-                try self.addDiagnostic(msg, span);
-                return Error.Invalid;
-            },
-            .bit_and => bitAnd(lhs, rhs),
-            .bit_xor => bitXor(lhs, rhs),
-            .bit_or => bitOr(lhs, rhs),
-            .eq => eq(lhs, rhs),
-            .ne => ne(lhs, rhs),
-            .lt => lt(lhs, rhs),
-            .le => le(lhs, rhs),
-            .gt => gt(lhs, rhs),
-            .ge => ge(lhs, rhs),
         };
         try self.variables.put(dst, new_value);
     }
 
-    fn getValue(self: *Environment, value: tacky.Value) Error!?Constant {
+    fn addValues(self: *Environment, lhs: StaticInit, rhs: StaticInit, span: lib.Span) Error!StaticInit {
+        switch (lhs) {
+            .reference_to => |ref| {
+                const offset = integerOffset(rhs) orelse return self.failNotConstant(span);
+                return .{ .reference_to = .{ .base = ref.base, .offset = ref.offset +% offset } };
+            },
+            else => switch (rhs) {
+                .reference_to => |ref| {
+                    const offset = integerOffset(lhs) orelse return self.failNotConstant(span);
+                    return .{ .reference_to = .{ .base = ref.base, .offset = ref.offset +% offset } };
+                },
+                else => {
+                    const left = asConstant(lhs) orelse return self.failNotConstant(span);
+                    const right = asConstant(rhs) orelse return self.failNotConstant(span);
+                    return StaticInit.fromConstant(add(left, right));
+                },
+            },
+        }
+    }
+
+    fn subValues(self: *Environment, lhs: StaticInit, rhs: StaticInit, span: lib.Span) Error!StaticInit {
+        switch (lhs) {
+            .reference_to => |ref| {
+                const offset = integerOffset(rhs) orelse return self.failNotConstant(span);
+                return .{ .reference_to = .{ .base = ref.base, .offset = ref.offset -% offset } };
+            },
+            else => {
+                const left = asConstant(lhs) orelse return self.failNotConstant(span);
+                const right = asConstant(rhs) orelse return self.failNotConstant(span);
+                return StaticInit.fromConstant(sub(left, right));
+            },
+        }
+    }
+
+    fn convertValue(self: *Environment, value: StaticInit, target_ty: lib.Type, span: lib.Span) Error!StaticInit {
+        return switch (value) {
+            .reference_to => switch (target_ty) {
+                .pointer, .long, .ulong => value,
+                else => self.failNotConstant(span),
+            },
+            else => StaticInit.fromConstant(value.toConstant().cast(target_ty.toConstantType())),
+        };
+    }
+
+    fn getValue(self: *Environment, value: tacky.Value) Error!?StaticInit {
         switch (value) {
-            .constant => |c| return c,
+            .constant => |c| return StaticInit.fromConstant(c),
             .variable => |name| {
                 if (self.variables.get(name)) |c| {
                     return c;
                 } else {
                     switch (self.mode) {
-                        .emulator => analysisError(),
-                        .simplify => return null,
-                        .strict, .initializer => {
+                        .initializer => {
                             const name_str = name.str;
-                            const msg = try self.arena.print("initializer element is not a compile-time constant ({s})", .{name_str});
+                            const msg = try self.arena.print("initializer element is not a constant expression ({s})", .{name_str});
                             const span = self.instructions[self.i].span;
                             try self.addDiagnostic(msg, span);
                             return Error.Invalid;
@@ -256,10 +308,32 @@ pub const Environment = struct {
     fn addDiagnostic(self: *Environment, message: []const u8, span: lib.Span) lib.AllocError!void {
         return self.diagnostics.addMessage(.consteval, message, span);
     }
+
+    fn failNotConstant(self: *Environment, span: lib.Span) Error {
+        self.addDiagnostic("initializer element is not a constant expression", span) catch |err| return err;
+        return Error.Invalid;
+    }
 };
 
-fn truthy(constant: Constant) bool {
-    return !constant.isZero();
+fn asConstant(value: StaticInit) ?Constant {
+    return switch (value) {
+        .int, .uint, .long, .ulong, .float, .double => value.toConstant(),
+        .reference_to => null,
+    };
+}
+
+fn integerOffset(value: StaticInit) ?i32 {
+    return switch (value) {
+        .int, .uint, .long, .ulong => std.math.cast(i32, value.toConstant().toInt()),
+        .float, .double, .reference_to => null,
+    };
+}
+
+fn truthy(value: StaticInit) bool {
+    return switch (value) {
+        .reference_to => true,
+        else => !value.isZero(),
+    };
 }
 
 fn analysisError() noreturn {
@@ -285,10 +359,6 @@ fn bitwiseNot(constant: Constant) Constant {
         .ulong => |ul| .{ .ulong = ~ul },
         .float, .double => analysisError(),
     };
-}
-
-fn logicalNot(constant: Constant) Constant {
-    return .{ .int = if (truthy(constant)) 0 else 1 };
 }
 
 fn add(lhs: Constant, rhs: Constant) Constant {

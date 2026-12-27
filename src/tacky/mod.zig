@@ -143,12 +143,12 @@ pub const Instruction = struct {
 //                                  Lowering                                 //
 ///////////////////////////////////////////////////////////////////////////////
 
-const Instructions = struct {
+pub const Instructions = struct {
     list: std.ArrayList(Instruction),
     state: *lib.State,
     span_stack: std.ArrayList(lib.Span),
 
-    fn new(state: *lib.State) Instructions {
+    pub fn new(state: *lib.State) Instructions {
         return .{
             .state = state,
             .list = std.ArrayList(Instruction).empty,
@@ -157,115 +157,119 @@ const Instructions = struct {
     }
 
     /// doesnt free instruction list
-    fn deinit(self: *Instructions) void {
+    pub fn deinit(self: *Instructions) void {
         self.span_stack.deinit(self.state.gpa);
     }
 
-    fn currentSpan(self: *const Instructions) lib.Span {
+    pub fn currentSpan(self: *const Instructions) lib.Span {
         return self.span_stack.last() orelse @panic("called Instructions.currentSpan on empty stack");
     }
 
-    fn pushSpan(self: *Instructions, span: lib.Span) lib.AllocError!void {
+    pub fn pushSpan(self: *Instructions, span: lib.Span) lib.AllocError!void {
         try self.span_stack.append(self.state.gpa, span);
     }
 
-    fn popSpan(self: *Instructions) void {
+    pub fn popSpan(self: *Instructions) void {
         _ = self.span_stack.pop();
     }
 
-    fn createTemporary(self: *Instructions, base: []const u8, ty: lib.Type) lib.AllocError!Value {
+    pub fn createTemporary(self: *Instructions, base: []const u8, ty: lib.Type) lib.AllocError!Value {
         const tmp_name = try self.state.identifiers.random(base);
         try self.state.symbols.put(tmp_name, .temporary(ty));
         return .{ .variable = tmp_name };
     }
 
-    fn createTemporarySuffix(self: *Instructions, base: []const u8, suffix: []const u8, ty: lib.Type) lib.AllocError!Value {
+    pub fn createTemporarySuffix(self: *Instructions, base: []const u8, suffix: []const u8, ty: lib.Type) lib.AllocError!Value {
         const tmp_name = try self.state.identifiers.makeUniqueSuffix(base, suffix);
         try self.state.symbols.put(tmp_name, .temporary(ty));
         return .{ .variable = tmp_name };
     }
 
-    fn addTag(self: *Instructions, tag: Instruction.Tag) lib.AllocError!void {
+    pub fn addTag(self: *Instructions, tag: Instruction.Tag) lib.AllocError!void {
         try self.list.append(self.state.gpa, .{
             .span = self.currentSpan(),
             .tag = tag,
         });
     }
 
-    fn ret(self: *Instructions, v: Value) lib.AllocError!void {
+    pub fn ret(self: *Instructions, v: Value) lib.AllocError!void {
         try self.addTag(.{ .ret = v });
     }
 
-    fn unary(self: *Instructions, op: lib.ast.UnaryOperator, src: Value, dst: Value) lib.AllocError!void {
+    pub fn unary(self: *Instructions, op: lib.ast.UnaryOperator, src: Value, dst: Value) lib.AllocError!void {
         try self.addTag(.{ .unary = .{ .op = op, .src = src, .dst = dst } });
     }
 
-    fn binary(self: *Instructions, op: BinOp, lhs: Value, rhs: Value, dst: Value) lib.AllocError!void {
+    pub fn binary(self: *Instructions, op: BinOp, lhs: Value, rhs: Value, dst: Value) lib.AllocError!void {
         try self.addTag(.{ .binary = .{ .op = op, .lhs = lhs, .rhs = rhs, .dst = dst } });
     }
 
-    fn copy(self: *Instructions, src: Value, dst: Value) lib.AllocError!void {
+    pub fn copy(self: *Instructions, src: Value, dst: Value) lib.AllocError!void {
         try self.addTag(.{ .copy = .{ .src = src, .dst = dst } });
     }
 
-    fn store(self: *Instructions, src: Value, dst: Value) lib.AllocError!void {
+    pub fn store(self: *Instructions, src: Value, dst: Value) lib.AllocError!void {
         try self.addTag(.{ .store = .{ .src = src, .dst = dst } });
     }
 
-    fn load(self: *Instructions, src: Value, dst: Value) lib.AllocError!void {
+    pub fn load(self: *Instructions, src: Value, dst: Value) lib.AllocError!void {
         try self.addTag(.{ .load = .{ .src = src, .dst = dst } });
     }
 
-    fn getAddr(self: *Instructions, src: Value, dst: Value) lib.AllocError!void {
+    pub fn getAddr(self: *Instructions, src: Value, dst: Value) lib.AllocError!void {
         try self.addTag(.{ .get_addr = .{ .src = src, .dst = dst } });
     }
 
-    fn jmp(self: *Instructions, target: lib.Identifier) lib.AllocError!void {
+    pub fn jmp(self: *Instructions, target: lib.Identifier) lib.AllocError!void {
         try self.addTag(.{ .jmp = target });
     }
 
-    fn jz(self: *Instructions, cond: Value, target: lib.Identifier) lib.AllocError!void {
+    pub fn jz(self: *Instructions, cond: Value, target: lib.Identifier) lib.AllocError!void {
         try self.addTag(.{ .jz = .{ .cond = cond, .target = target } });
     }
 
-    fn jnz(self: *Instructions, cond: Value, target: lib.Identifier) lib.AllocError!void {
+    pub fn jnz(self: *Instructions, cond: Value, target: lib.Identifier) lib.AllocError!void {
         try self.addTag(.{ .jnz = .{ .cond = cond, .target = target } });
     }
 
-    fn label(self: *Instructions, name: lib.Identifier) lib.AllocError!void {
+    pub fn label(self: *Instructions, name: lib.Identifier) lib.AllocError!void {
         try self.addTag(.{ .label = name });
     }
 
-    fn comment(self: *Instructions, text: []const u8) lib.AllocError!void {
+    pub fn comment(self: *Instructions, text: []const u8) lib.AllocError!void {
         try self.addTag(.{ .comment = text });
     }
 
-    fn call(self: *Instructions, name: lib.Identifier, args: []Value, dst: Value) lib.AllocError!void {
+    pub fn call(self: *Instructions, name: lib.Identifier, args: []Value, dst: Value) lib.AllocError!void {
         try self.addTag(.{ .call = .{ .name = name, .args = args, .dst = dst } });
     }
 
-    fn signExtend(self: *Instructions, src: Value, dst: Value) lib.AllocError!void {
+    pub fn signExtend(self: *Instructions, src: Value, dst: Value) lib.AllocError!void {
         try self.addTag(.{ .sign_extend = .{ .src = src, .dst = dst } });
     }
 
-    fn truncate(self: *Instructions, src: Value, dst: Value) lib.AllocError!void {
+    pub fn truncate(self: *Instructions, src: Value, dst: Value) lib.AllocError!void {
         try self.addTag(.{ .truncate = .{ .src = src, .dst = dst } });
     }
 
-    fn zeroExtend(self: *Instructions, src: Value, dst: Value) lib.AllocError!void {
+    pub fn zeroExtend(self: *Instructions, src: Value, dst: Value) lib.AllocError!void {
         try self.addTag(.{ .zero_extend = .{ .src = src, .dst = dst } });
     }
 
-    fn convert(self: *Instructions, src: Value, dst: Value) lib.AllocError!void {
+    pub fn convert(self: *Instructions, src: Value, dst: Value) lib.AllocError!void {
         try self.addTag(.{ .convert = .{ .src = src, .dst = dst } });
     }
 };
 
-pub const Error = lib.AllocError;
+pub const Error = lib.AllocError || error{Invalid};
 
 pub fn lowerProgram(program: *const lib.ast.Program, state: *lib.State) Error!Program {
     var declarations = std.ArrayList(TopLevel).empty;
     errdefer declarations.deinit(state.gpa);
+    errdefer for (declarations.items) |*declaration| switch (declaration.*) {
+        .function => |*function| function.body.deinit(state.gpa),
+        .variable => {},
+    };
 
     for (program.declarations.items) |decl| {
         switch (decl) {
@@ -280,18 +284,45 @@ pub fn lowerProgram(program: *const lib.ast.Program, state: *lib.State) Error!Pr
         }
     }
 
+    const StaticSymbol = struct {
+        name: lib.Identifier,
+        ty: lib.Type,
+        attributes: lib.symbols.SymbolAttributes,
+    };
+
+    var statics = std.ArrayList(StaticSymbol).empty;
+    defer statics.deinit(state.gpa);
+
     var symbol_iter = state.symbols.iterator();
     while (symbol_iter.next()) |entry| {
-        const symbol = entry.value_ptr;
-        const name = entry.key_ptr;
-        const attributes = switch (symbol.attributes) {
+        const attributes = switch (entry.value_ptr.attributes) {
             .static => |s| s,
             else => continue,
         };
 
+        try statics.append(state.gpa, .{
+            .name = entry.key_ptr.*,
+            .ty = entry.value_ptr.ty,
+            .attributes = .{ .static = attributes },
+        });
+    }
+
+    for (statics.items) |symbol| {
+        const attributes = symbol.attributes.static;
+
         const init: lib.symbols.StaticInit = switch (attributes.init) {
             .constant => |i| i,
-            .pending => unreachable,
+            .pending => |expr| blk: {
+                const value = try evaluateConstantExpression(expr, program, declarations.items, state);
+                break :blk value.castToType(symbol.ty) orelse {
+                    if (value == .reference_to) {
+                        try state.diagnostics.addMessage(.consteval, "initializer element is not a constant expression", expr.span);
+                    } else {
+                        try state.diagnostics.addMessage(.typecheck, "cannot cast by assignment", expr.span);
+                    }
+                    return Error.Invalid;
+                };
+            },
             .tentitive => switch (symbol.ty) {
                 .int => .{ .int = 0 },
                 .long => .{ .long = 0 },
@@ -307,7 +338,7 @@ pub fn lowerProgram(program: *const lib.ast.Program, state: *lib.State) Error!Pr
 
         try declarations.append(state.gpa, .{
             .variable = .{
-                .name = name.*,
+                .name = symbol.name,
                 .global = attributes.global,
                 .init = init,
                 .ty = symbol.ty,
@@ -322,64 +353,6 @@ pub fn lowerProgram(program: *const lib.ast.Program, state: *lib.State) Error!Pr
     };
 }
 
-pub fn evaluateConstantExpression(
-    expr: *lib.ast.Expr,
-    program: *const lib.ast.Program,
-    state: *lib.State,
-) eval.Error!lib.Constant {
-    var instructions = Instructions.new(state);
-    defer instructions.list.deinit(state.gpa);
-    defer instructions.deinit();
-
-    const result = try lowerExprAndConvert(expr, &instructions, state);
-    try instructions.pushSpan(expr.span);
-    try instructions.ret(result);
-
-    var calls = std.ArrayList(lib.Identifier).empty;
-    defer calls.deinit(state.gpa);
-    for (instructions.list.items) |instruction| {
-        switch (instruction.tag) {
-            .call => |call| {
-                if (!isBuiltinInstantiation(program, call.name)) {
-                    try state.diagnostics.addMessage(.consteval, "function call is not a compile-time constant", instruction.span);
-                    return error.Invalid;
-                }
-                try calls.append(state.gpa, call.name);
-            },
-            else => {},
-        }
-    }
-
-    var environment = eval.Environment.new(state);
-    defer environment.deinit();
-
-    for (calls.items) |name| {
-        if (environment.functions.contains(name)) continue;
-        const function = findFunction(program, name) orelse continue;
-        const lowered = try lowerFunction(function, state) orelse continue;
-        try environment.functions.put(name, lowered);
-    }
-    defer {
-        var iter = environment.functions.valueIterator();
-        while (iter.next()) |function| function.body.deinit(state.gpa);
-    }
-
-    try environment.load(instructions.list.items);
-    return (try environment.runAs(.initializer)) orelse error.Invalid;
-}
-
-fn findFunction(program: *const lib.ast.Program, name: lib.Identifier) ?lib.ast.FunctionDeclaration {
-    for (program.declarations.items) |decl| {
-        switch (decl) {
-            .function => |function| {
-                if (lib.Identifier.eql(function.name, name)) return function;
-            },
-            .variable => {},
-        }
-    }
-    return null;
-}
-
 fn isBuiltinInstantiation(program: *const lib.ast.Program, name: lib.Identifier) bool {
     var iter = program.builtin_instantiations.map.valueIterator();
     while (iter.next()) |entry| {
@@ -388,10 +361,49 @@ fn isBuiltinInstantiation(program: *const lib.ast.Program, name: lib.Identifier)
     return false;
 }
 
+pub fn evaluateConstantExpression(
+    expr: *lib.ast.Expr,
+    program: *const lib.ast.Program,
+    declarations: []TopLevel,
+    state: *lib.State,
+) eval.Error!lib.symbols.StaticInit {
+    var environment = eval.Environment.new(state);
+    defer environment.deinit();
+
+    var instructions = Instructions.new(state);
+    defer instructions.list.deinit(state.gpa);
+    defer instructions.deinit();
+
+    const result = try lowerExprAndConvert(expr, &instructions, state);
+    try instructions.pushSpan(expr.span);
+    try instructions.ret(result);
+
+    for (instructions.list.items) |instruction| {
+        switch (instruction.tag) {
+            .call => |call| if (!isBuiltinInstantiation(program, call.name)) {
+                try state.diagnostics.addMessage(.consteval, "function call is not a compile-time constant", instruction.span);
+                return error.Invalid;
+            },
+            else => {},
+        }
+    }
+
+    for (declarations) |decl| {
+        switch (decl) {
+            .variable => {},
+            .function => |f| try environment.functions.put(f.name, f),
+        }
+    }
+
+    try environment.load(instructions.list.items);
+    return (try environment.runAs(.initializer)) orelse error.Invalid;
+}
+
 fn lowerFunction(function: lib.ast.FunctionDeclaration, state: *lib.State) Error!?Function {
     const body = function.body orelse return null;
     var instructions = Instructions.new(state);
     defer instructions.deinit();
+    errdefer instructions.list.deinit(state.gpa);
 
     const is_global = if (state.symbols.get(function.name)) |symbol|
         symbol.attributes.isGlobal()
@@ -425,7 +437,7 @@ const false_value: Value = .{ .constant = .{ .int = 0 } };
 
 const ExprResult = union(enum) { plain: Value, deref: Value };
 
-fn lowerExprAndConvert(expr: *lib.ast.Expr, instructions: *Instructions, state: *lib.State) Error!Value {
+pub fn lowerExprAndConvert(expr: *lib.ast.Expr, instructions: *Instructions, state: *lib.State) Error!Value {
     const result = try lowerExpr(expr, instructions, state);
     return switch (result) {
         .plain => |value| value,

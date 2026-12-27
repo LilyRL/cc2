@@ -460,5 +460,9 @@ fn writeStaticInit(init: lib.symbols.StaticInit, writer: *Writer) Error!void {
         .ulong => |i| try writer.print(".quad {}", .{i}),
         .float => |f| try writer.print(".long {} # {}", .{ @as(u32, @bitCast(f)), f }),
         .double => |f| try writer.print(".quad {} # {}", .{ @as(u64, @bitCast(f)), f }),
+        .reference_to => |ref| if (ref.offset >= 0)
+            try writer.print(".quad {s}+{d}", .{ ref.base.str, ref.offset })
+        else
+            try writer.print(".quad {s}{d}", .{ ref.base.str, ref.offset }),
     }
 }

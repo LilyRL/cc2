@@ -28,8 +28,6 @@ fast_float_conversions: bool = false,
 
 generate_object: bool = false,
 binary_format: lib.Target.BinaryFormat = .elf,
-word_size: usize = 64,
-use_avx: bool = false,
 // includes the -l prefix, because all we do with this is spit it back out into gcc with that prefix anyway
 linked: std.ArrayList([]const u8) = std.ArrayList([]const u8).empty,
 
@@ -54,9 +52,6 @@ const NamedArg = enum {
     fast_float_conversions,
     binary_format_elf,
     binary_format_mach,
-    word_size_32,
-    word_size_64,
-    use_avx,
 };
 
 const table = [_]struct { []const u8, NamedArg }{
@@ -79,9 +74,6 @@ const table = [_]struct { []const u8, NamedArg }{
     .{ "--fast-float-conversions", .fast_float_conversions },
     .{ "--binary-format=elf", .binary_format_elf },
     .{ "--binary-format=mach", .binary_format_mach },
-    .{ "--word-size=32", .word_size_32 },
-    .{ "--word-size=64", .word_size_64 },
-    .{ "--use-avx", .use_avx },
 };
 
 fn printHelp(writer: anytype) lib.WriterError!void {
@@ -105,9 +97,6 @@ fn printHelp(writer: anytype) lib.WriterError!void {
     try writer.writeAll("  --fast-float-conversions       Use faster, less accurate floating-point conversions\n");
     try writer.writeAll("  --binary-format=elf            Emit an ELF binary\n");
     try writer.writeAll("  --binary-format=mach           Emit a Mach-O binary\n");
-    try writer.writeAll("  --word-size=32                 Target a 32-bit platform\n");
-    try writer.writeAll("  --word-size=64                 Target a 64-bit platform\n");
-    try writer.writeAll("  --use-avx                      Use AVX instructions for floating-point operations\n");
 }
 
 pub fn parse(in: std.process.Args, gpa: std.mem.Allocator, arena: std.mem.Allocator, stdout: *std.Io.Writer, stderr: *std.Io.Writer) Error!Self {
@@ -162,9 +151,6 @@ pub fn parse(in: std.process.Args, gpa: std.mem.Allocator, arena: std.mem.Alloca
             .binary_format_elf => args.binary_format = .elf,
             .binary_format_mach => args.binary_format = .mach,
             .fast_float_conversions => args.fast_float_conversions = true,
-            .use_avx => args.use_avx = true,
-            .word_size_32 => args.word_size = 32,
-            .word_size_64 => args.word_size = 64,
             .help => {
                 try Self.printHelp(stdout);
                 return error.HelpRequested;
