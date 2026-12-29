@@ -6,7 +6,7 @@ const lib = @import("cc2");
 const compiler = @import("compiler.zig");
 const utils = @import("utils.zig");
 
-const font_path = "debugger2/resources/inter.ttf";
+const font_path = "debugger/resources/inter.ttf";
 
 const App = struct {
     compiler_state: compiler.State,
