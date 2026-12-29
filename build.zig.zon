@@ -41,8 +41,8 @@
             .hash = "args-0.0.0-CiLiqmHiAABlN6icC9sZHdp8HVplOXDxuUNz2VUY_K2X",
         },
         .lzgui = .{
-            .url = "git+https://git.lilyrl.com/~lily/lzgui#e0b2c0796dfdd6a00963885ec4fcc4b59105ec49",
-            .hash = "lzgui-0.0.0-uxGqUivEBgBAMA-dwZmXKPWslYWHGd9AI_jH1kBaR7G-",
+            .url = "git+https://git.lilyrl.com/~lily/lzgui#1a06dd16e716db4a0ed05d4c1923c5403f1a7e34",
+            .hash = "lzgui-0.0.0-uxGqUivEBgCpPNkuFOMT4ziEIDc9QlKmziCl03nj-BzL",
         },
     },
     .paths = .{
