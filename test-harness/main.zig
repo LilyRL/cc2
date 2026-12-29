@@ -10,6 +10,7 @@ const Options = struct {
     stage: Stage = .run,
     jobs: usize = 0,
     tests: []const u8 = "test-cases/tests",
+    fuzz: usize = 0,
 
     pub const shorthands = .{
         .c = "chapter",
@@ -27,6 +28,9 @@ const Test = struct {
     expected_stdout: []const u8 = "",
     requires_mathlib: bool = false,
     extra_credit: []const []const u8 = &.{},
+    fuzz: bool = false,
+    parent_path: []const u8 = "",
+    fuzz_seed: u64 = 0,
 };
 
 const Library = struct {
@@ -42,6 +46,9 @@ const SingleTestPayload = struct {
     requires_mathlib: bool,
     libraries: []const []const u8,
     stage: Stage,
+    fuzz: bool = false,
+    parent_path: []const u8 = "",
+    fuzz_seed: u64 = 0,
 };
 
 const ThreadPool = struct {
@@ -50,6 +57,7 @@ const ThreadPool = struct {
     next: std.atomic.Value(usize) = .init(0),
     failures: std.ArrayList(Failiure) = .empty,
     failures_mutex: std.Io.Mutex = .init,
+    skipped: std.atomic.Value(usize) = .init(0),
     gpa: std.mem.Allocator,
     io: std.Io,
     exe_path: []const u8 = "",
@@ -77,7 +85,28 @@ const ThreadPool = struct {
         const stderr = &buffered_err.interface;
         defer stderr.flush() catch {};
         for (self.failures.items) |fail| {
-            try stderr.print("FAIL({s}): {s}\n", .{ @errorName(fail.code), self.tests[fail.i].path });
+            const failed_test = self.tests[fail.i];
+            if (failed_test.fuzz) {
+                try stderr.print("FAIL({s}): {s} (from {s}, seed 0x{x})\n", .{
+                    @errorName(fail.code),
+                    failed_test.path,
+                    failed_test.parent_path,
+                    failed_test.fuzz_seed,
+                });
+            } else {
+                try stderr.print("FAIL({s}): {s}\n", .{ @errorName(fail.code), failed_test.path });
+            }
+
+            const source = std.Io.Dir.cwd().readFileAlloc(
+                self.io,
+                failed_test.path,
+                self.gpa,
+                .limited(1024 * 1024),
+            ) catch null;
+            if (source) |contents| {
+                defer self.gpa.free(contents);
+                try stderr.print("--- source: {s} ---\n{s}\n", .{ failed_test.path, contents });
+            }
         }
     }
 
@@ -90,10 +119,14 @@ const ThreadPool = struct {
             if (i >= self.tests.len) return;
 
             self.runTestIsolated(arena.allocator(), self.tests[i]) catch |err| {
-                self.failures_mutex.lockUncancelable(self.io);
-                defer self.failures_mutex.unlock(self.io);
-                const failiure: Failiure = .{ .code = err, .i = i };
-                self.failures.append(self.gpa, failiure) catch {};
+                if (err == error.FuzzSkipped) {
+                    _ = self.skipped.fetchAdd(1, .monotonic);
+                } else {
+                    self.failures_mutex.lockUncancelable(self.io);
+                    defer self.failures_mutex.unlock(self.io);
+                    const failiure: Failiure = .{ .code = err, .i = i };
+                    self.failures.append(self.gpa, failiure) catch {};
+                }
             };
 
             _ = arena.reset(.retain_capacity);
@@ -110,6 +143,9 @@ const ThreadPool = struct {
         OutOfMemory,
         TestPanicked,
         TestProcessError,
+        FuzzSkipped,
+        FuzzTimeout,
+        FuzzOracleCompileFailure,
     } || std.process.RunError;
 
     fn runTestIsolated(self: *ThreadPool, arena: std.mem.Allocator, case: Test) TestRunError!void {
@@ -126,6 +162,9 @@ const ThreadPool = struct {
             .requires_mathlib = case.requires_mathlib,
             .libraries = libraries,
             .stage = self.stage,
+            .fuzz = case.fuzz,
+            .parent_path = case.parent_path,
+            .fuzz_seed = case.fuzz_seed,
         };
         const payload_json = try std.json.Stringify.valueAlloc(arena, payload, .{});
         const argv = [_][]const u8{ self.exe_path, "--_execute-single-test", payload_json };
@@ -156,6 +195,8 @@ const ThreadPool = struct {
     }
 
     fn runTest(self: *ThreadPool, arena: std.mem.Allocator, case: Test) TestRunError!void {
+        if (case.fuzz) return self.runFuzzTest(arena, case);
+
         var args = lib.CompilerArgs{};
         args.input_path = case.path;
         args.output_path = try arena.print("{s}.output", .{case.path});
@@ -228,6 +269,223 @@ const ThreadPool = struct {
             return error.UnexpectedStderr;
         }
     }
+
+    const ExecResult = struct {
+        term: std.process.Child.Term,
+        stdout: []u8,
+        stderr: []u8,
+    };
+
+    fn compileCc2(
+        self: *ThreadPool,
+        arena: std.mem.Allocator,
+        source_path: []const u8,
+        output_path: []const u8,
+        assembly_path: []const u8,
+        libraries: []const Library,
+        requires_mathlib: bool,
+    ) TestRunError!bool {
+        var args = lib.CompilerArgs{};
+        args.input_path = source_path;
+        args.output_path = output_path;
+        args.assembly_path = assembly_path;
+
+        for (libraries) |library| {
+            try args.linked.append(arena, library.path);
+        }
+        if (requires_mathlib) {
+            try args.linked.append(arena, "-lm");
+        }
+
+        var stdout: std.Io.Writer.Discarding = .init(&.{});
+        var stderr: std.Io.Writer.Discarding = .init(&.{});
+        lib.harness.run(self.gpa, arena, self.io, args, &stdout.writer, &stderr.writer) catch return false;
+        return true;
+    }
+
+    fn gccArgv(
+        self: *ThreadPool,
+        arena: std.mem.Allocator,
+        source_path: []const u8,
+        output_path: []const u8,
+        libraries: []const Library,
+        requires_mathlib: bool,
+        sanitize: bool,
+    ) !std.ArrayList([]const u8) {
+        _ = self;
+        var argv: std.ArrayList([]const u8) = .empty;
+        try argv.append(arena, "gcc");
+        try argv.append(arena, "-std=c17");
+        try argv.append(arena, "-pedantic-errors");
+        try argv.append(arena, "-O0");
+        if (sanitize) {
+            try argv.append(arena, "-fsanitize=undefined");
+            try argv.append(arena, "-fno-sanitize-recover=all");
+        }
+        try argv.append(arena, "-o");
+        try argv.append(arena, output_path);
+        try argv.append(arena, source_path);
+        for (libraries) |library| try argv.append(arena, library.path);
+        if (requires_mathlib) try argv.append(arena, "-lm");
+        return argv;
+    }
+
+    fn compileGcc(
+        self: *ThreadPool,
+        arena: std.mem.Allocator,
+        source_path: []const u8,
+        output_path: []const u8,
+        libraries: []const Library,
+        requires_mathlib: bool,
+        sanitize: bool,
+    ) TestRunError!bool {
+        const argv = try self.gccArgv(
+            arena,
+            source_path,
+            output_path,
+            libraries,
+            requires_mathlib,
+            sanitize,
+        );
+        const result = std.process.run(self.gpa, self.io, .{
+            .argv = argv.items,
+            .timeout = .{ .duration = .{ .raw = std.Io.Duration.fromSeconds(20), .clock = .awake } },
+            .stdout_limit = .limited(64 * 1024),
+            .stderr_limit = .limited(64 * 1024),
+        }) catch |err| switch (err) {
+            error.Timeout, error.StreamTooLong => return false,
+            else => return err,
+        };
+        defer self.gpa.free(result.stdout);
+        defer self.gpa.free(result.stderr);
+
+        return switch (result.term) {
+            .exited => |code| code == 0,
+            else => false,
+        };
+    }
+
+    fn runExecutable(
+        self: *ThreadPool,
+        executable_path: []const u8,
+        timeout_seconds: i64,
+    ) TestRunError!ExecResult {
+        const result = std.process.run(self.gpa, self.io, .{
+            .argv = &.{executable_path},
+            .timeout = .{ .duration = .{
+                .raw = std.Io.Duration.fromSeconds(timeout_seconds),
+                .clock = .awake,
+            } },
+            .stdout_limit = .limited(1024 * 1024),
+            .stderr_limit = .limited(1024 * 1024),
+        }) catch |err| switch (err) {
+            error.Timeout => return error.FuzzTimeout,
+            error.StreamTooLong => return error.FuzzSkipped,
+            else => return err,
+        };
+        return .{
+            .term = result.term,
+            .stdout = result.stdout,
+            .stderr = result.stderr,
+        };
+    }
+
+    fn runFuzzTest(self: *ThreadPool, arena: std.mem.Allocator, case: Test) TestRunError!void {
+        const cc2_out = try arena.print("{s}.cc2", .{case.path});
+        const gcc_out = try arena.print("{s}.gcc", .{case.path});
+        const ubsan_out = try arena.print("{s}.ubsan", .{case.path});
+        const orig_out = try arena.print("{s}.orig", .{case.path});
+        const cc2_asm = try arena.print("{s}.s", .{cc2_out});
+        const orig_asm = try arena.print("{s}.orig.s", .{orig_out});
+
+        defer std.Io.Dir.cwd().deleteFile(self.io, cc2_out) catch {};
+        defer std.Io.Dir.cwd().deleteFile(self.io, gcc_out) catch {};
+        defer std.Io.Dir.cwd().deleteFile(self.io, ubsan_out) catch {};
+        defer std.Io.Dir.cwd().deleteFile(self.io, orig_out) catch {};
+        defer std.Io.Dir.cwd().deleteFile(self.io, cc2_asm) catch {};
+        defer std.Io.Dir.cwd().deleteFile(self.io, orig_asm) catch {};
+
+        const gcc_ok = try self.compileGcc(
+            arena,
+            case.path,
+            gcc_out,
+            case.required_libraries,
+            case.requires_mathlib,
+            false,
+        );
+        const cc2_ok = try self.compileCc2(
+            arena,
+            case.path,
+            cc2_out,
+            cc2_asm,
+            case.required_libraries,
+            case.requires_mathlib,
+        );
+
+        if (!cc2_ok) {
+            if (!gcc_ok) return error.FuzzSkipped;
+
+            // Don't report features the compiler didn't support before mutation.
+            const original_ok = try self.compileCc2(
+                arena,
+                case.parent_path,
+                orig_out,
+                orig_asm,
+                case.required_libraries,
+                case.requires_mathlib,
+            );
+            if (!original_ok) return error.FuzzSkipped;
+            return error.UnexpectedCompileFailure;
+        }
+
+        if (!gcc_ok) return error.FuzzOracleCompileFailure;
+
+        // GCC is the oracle only for defined programs. Skip mutants where
+        // UBSan finds undefined behavior.
+        if (!try self.compileGcc(
+            arena,
+            case.path,
+            ubsan_out,
+            case.required_libraries,
+            case.requires_mathlib,
+            true,
+        )) return error.FuzzSkipped;
+
+        const ubsan_run = self.runExecutable(ubsan_out, 5) catch |err| switch (err) {
+            error.FuzzTimeout => return error.FuzzSkipped,
+            else => return err,
+        };
+        defer self.gpa.free(ubsan_run.stdout);
+        defer self.gpa.free(ubsan_run.stderr);
+
+        if (std.mem.indexOf(u8, ubsan_run.stderr, "runtime error:") != null or
+            std.mem.indexOf(u8, ubsan_run.stderr, "UndefinedBehaviorSanitizer") != null or
+            ubsan_run.term != .exited)
+        {
+            return error.FuzzSkipped;
+        }
+
+        const cc2_run = try self.runExecutable(cc2_out, 5);
+        defer self.gpa.free(cc2_run.stdout);
+        defer self.gpa.free(cc2_run.stderr);
+
+        const gcc_run = try self.runExecutable(gcc_out, 5);
+        defer self.gpa.free(gcc_run.stdout);
+        defer self.gpa.free(gcc_run.stderr);
+
+        const cc2_code = switch (cc2_run.term) {
+            .exited => |code| code,
+            else => return error.ProgramDidNotExit,
+        };
+        const gcc_code = switch (gcc_run.term) {
+            .exited => |code| code,
+            else => return error.FuzzSkipped,
+        };
+
+        if (cc2_code != gcc_code) return error.WrongExitCode;
+        if (!std.mem.eql(u8, cc2_run.stdout, gcc_run.stdout)) return error.WrongStdout;
+        if (!std.mem.eql(u8, cc2_run.stderr, gcc_run.stderr)) return error.UnexpectedStderr;
+    }
 };
 
 fn errorToExitCode(err: ThreadPool.TestRunError) u8 {
@@ -241,6 +499,9 @@ fn errorToExitCode(err: ThreadPool.TestRunError) u8 {
         error.OutOfMemory => 7,
         error.TestPanicked => 8,
         error.TestProcessError => 9,
+        error.FuzzSkipped => 11,
+        error.FuzzTimeout => 12,
+        error.FuzzOracleCompileFailure => 13,
         else => 10,
     };
 }
@@ -255,6 +516,9 @@ fn exitCodeToError(code: u8) ThreadPool.TestRunError {
         6 => error.UnexpectedStderr,
         7 => error.OutOfMemory,
         8 => error.TestPanicked,
+        11 => error.FuzzSkipped,
+        12 => error.FuzzTimeout,
+        13 => error.FuzzOracleCompileFailure,
         else => error.TestProcessError,
     };
 }
@@ -288,6 +552,9 @@ fn runSingleTestIfRequested(init: std.process.Init, arena: std.mem.Allocator) !?
         .expected_result = payload.expected_result,
         .expected_stdout = payload.expected_stdout,
         .requires_mathlib = payload.requires_mathlib,
+        .fuzz = payload.fuzz,
+        .parent_path = payload.parent_path,
+        .fuzz_seed = payload.fuzz_seed,
     };
 
     var pool = ThreadPool{
@@ -351,10 +618,26 @@ pub fn main(init: std.process.Init) anyerror!u8 {
         return 1;
     }
 
-    const tests = try collectTests(arena, init.io, tests_path, max_chapter);
+    if (options.options.fuzz != 0 and stage != .run) {
+        std.debug.print("--fuzz requires --stage run\n", .{});
+        return 1;
+    }
+
+    const collected_tests = try collectTests(arena, init.io, tests_path, max_chapter);
+    const collected = if (options.options.fuzz != 0)
+        try collectFuzzTests(arena, init.gpa, init.io, collected_tests.items, options.options.fuzz)
+    else
+        collected_tests;
+    const tests = collected;
     if (tests.items.len == 0) {
         std.debug.print("no tests found\n", .{});
         return 1;
+    }
+    if (options.options.fuzz != 0) {
+        std.debug.print("fuzzing {d} mutated test cases ({d} per test)\n", .{
+            tests.items.len,
+            options.options.fuzz,
+        });
     }
 
     const cpu_count = std.Thread.getCpuCount() catch 1;
@@ -373,9 +656,11 @@ pub fn main(init: std.process.Init) anyerror!u8 {
     try pool.run(num_threads);
 
     const failed = pool.failures.items.len;
-    std.debug.print("{d} tests, {d} passed, {d} failed\n", .{
+    const skipped = pool.skipped.load(.monotonic);
+    std.debug.print("{d} tests, {d} passed, {d} skipped, {d} failed\n", .{
         tests.items.len,
-        tests.items.len - failed,
+        tests.items.len - failed - skipped,
+        skipped,
         failed,
     });
 
@@ -456,6 +741,144 @@ fn collectTests(
     }
 
     return tests;
+}
+
+const fuzz_root = "tmp/fuzz";
+const fuzz_base_seed: u64 = 0x9e37_79b9_7f4a_7c15;
+
+fn collectFuzzTests(
+    arena: std.mem.Allocator,
+    gpa: std.mem.Allocator,
+    io: std.Io,
+    originals: []const Test,
+    count: usize,
+) !std.ArrayList(Test) {
+    var result: std.ArrayList(Test) = .empty;
+    errdefer result.deinit(arena);
+
+    const cwd = std.Io.Dir.cwd();
+    cwd.deleteTree(io, fuzz_root) catch {};
+    try cwd.createDirPath(io, fuzz_root);
+
+    var scratch = std.heap.ArenaAllocator.init(gpa);
+    defer scratch.deinit();
+
+    var index: usize = 0;
+    for (originals) |case| {
+        if (case.should_fail != .no) continue;
+
+        const source = cwd.readFileAlloc(io, case.path, arena, .unlimited) catch continue;
+
+        for (0..count) |iteration| {
+            const seed = fuzzSeed(case.path, iteration);
+            const mutated = (mutateSource(
+                scratch.allocator(),
+                arena,
+                gpa,
+                io,
+                source,
+                case.path,
+                seed,
+            ) catch null) orelse {
+                _ = scratch.reset(.retain_capacity);
+                break;
+            };
+            _ = scratch.reset(.retain_capacity);
+
+            const path = try arena.print("{s}/case_{d}.c", .{ fuzz_root, index });
+            cwd.writeFile(io, .{ .sub_path = path, .data = mutated }) catch continue;
+
+            try result.append(arena, .{
+                .should_fail = .no,
+                .required_libraries = case.required_libraries,
+                .path = path,
+                .expected_result = 0,
+                .expected_stdout = "",
+                .requires_mathlib = case.requires_mathlib,
+                .extra_credit = case.extra_credit,
+                .fuzz = true,
+                .parent_path = case.path,
+                .fuzz_seed = seed,
+            });
+            index += 1;
+        }
+    }
+
+    return result;
+}
+
+fn fuzzSeed(source_path: []const u8, iteration: usize) u64 {
+    var hasher = std.hash.Wyhash.init(fuzz_base_seed);
+    hasher.update(source_path);
+    hasher.update(std.mem.asBytes(&iteration));
+    return hasher.final();
+}
+
+fn mutateSource(
+    scratch: std.mem.Allocator,
+    out_allocator: std.mem.Allocator,
+    gpa: std.mem.Allocator,
+    io: std.Io,
+    source: []const u8,
+    source_path: []const u8,
+    seed: u64,
+) !?[]const u8 {
+    var state = lib.State.init(gpa, scratch, io, .{});
+    defer state.deinit();
+
+    const file_id = try state.createFile(source, source_path, source_path);
+    var tokens = try state.lex(file_id);
+    defer tokens.deinit(gpa);
+
+    var preprocessed = try state.preprocessTokens(tokens.items);
+    defer preprocessed.deinit(gpa);
+
+    var program = try state.parse(preprocessed.items);
+    defer program.deinit();
+    try state.runAnalysis(&program);
+
+    var prng = std.Random.Xoshiro256.init(seed);
+    const rng = prng.random();
+
+    var out: std.ArrayList(u8) = .empty;
+    var cursor: u64 = 0;
+    var changed: usize = 0;
+
+    for (tokens.items) |token| {
+        switch (token.tag) {
+            .literal => |constant| {
+                const start = token.span.start;
+                const end = token.span.end;
+                if (start < cursor or end > source.len or start == end) continue;
+
+                try out.appendSlice(out_allocator, source[@intCast(cursor)..@intCast(start)]);
+                try out.appendSlice(out_allocator, try randomLiteral(out_allocator, rng, constant));
+                cursor = end;
+                changed += 1;
+            },
+            else => {},
+        }
+    }
+
+    if (changed == 0) return null;
+    try out.appendSlice(out_allocator, source[@intCast(cursor)..]);
+    return try out.toOwnedSlice(out_allocator);
+}
+
+fn randomLiteral(
+    allocator: std.mem.Allocator,
+    rng: std.Random,
+    constant: lib.Constant,
+) ![]const u8 {
+    const n = 1 + rng.uintLessThan(u32, 16);
+    return switch (constant) {
+        .int => std.fmt.allocPrint(allocator, "{d}", .{n}),
+        .uint => std.fmt.allocPrint(allocator, "{d}u", .{n}),
+        .long => std.fmt.allocPrint(allocator, "{d}l", .{n}),
+        .ulong => std.fmt.allocPrint(allocator, "{d}ul", .{n}),
+        .float => std.fmt.allocPrint(allocator, "{d}.25f", .{n}),
+        .double => std.fmt.allocPrint(allocator, "{d}.25", .{n}),
+    };
 }
 
 const Manifest = struct {

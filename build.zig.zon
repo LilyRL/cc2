@@ -40,13 +40,9 @@
             .url = "git+https://github.com/ikskuh/zig-args?ref=master#ad3c89ecdb2979b8b5d52b43b78e79bf51293235",
             .hash = "args-0.0.0-CiLiqmHiAABlN6icC9sZHdp8HVplOXDxuUNz2VUY_K2X",
         },
-        .zig_webui = .{
-            .url = "git+https://github.com/webui-dev/pure-zig-webui#d7b26feb6dd7b3377f403de97ba1e6db5350add3",
-            .hash = "zig_webui-2.5.0-beta.4-M4z7zRSmDADqQAIOeLJf6JSTlFKn8CbHS8spVGzuyK6B",
-        },
         .lzgui = .{
-            .url = "git+https://git.lilyrl.com/~lily/lzgui#e55817bf2b0dc728bf1f98f73e0820d07b1bf340",
-            .hash = "lzgui-0.0.0-uxGqUrW3BQCxRp1ADaHhKG0uiyGX21WKjVyK1zYM3Y0y",
+            .url = "git+https://git.lilyrl.com/~lily/lzgui#e0b2c0796dfdd6a00963885ec4fcc4b59105ec49",
+            .hash = "lzgui-0.0.0-uxGqUivEBgBAMA-dwZmXKPWslYWHGd9AI_jH1kBaR7G-",
         },
     },
     .paths = .{
