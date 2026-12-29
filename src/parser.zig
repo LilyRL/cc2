@@ -340,7 +340,7 @@ const Parser = struct {
         var lhs = try self.parseAtom();
 
         while (self.tokens.peek()) |peeked| {
-            if (peeked.tag == .question_mark and CONDITIONAL_PRECEDENCE > min_precidence) {
+            if (peeked.tag == .question_mark and CONDITIONAL_PRECEDENCE >= min_precidence) {
                 self.tokens.advance();
                 const mhs = try self.parseExpr(0);
                 try self.tokens.consume(.colon);
