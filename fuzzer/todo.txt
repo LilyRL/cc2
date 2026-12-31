@@ -1,0 +1,6 @@
+shifts should be less than type size
+functions/function calls
+test fuzzer does not output programs with UB by using a UB detector
+hook it up to the compiler
+add different probabilities for different options
+when we add functions to the generator, add safety stuff there instead of formatter

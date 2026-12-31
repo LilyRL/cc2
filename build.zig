@@ -93,13 +93,29 @@ pub fn build(b: *std.Build) void {
         .root_module = debugger_module,
     });
 
+    const fuzzer_module = b.createModule(.{
+        .root_source_file = b.path("fuzzer/main.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{
+            .{ .name = "cc2", .module = mod },
+        },
+    });
+
+    const fuzzer = b.addExecutable(.{
+        .name = "cc2_fuzzer",
+        .root_module = fuzzer_module,
+    });
+
     const install_exe = b.addInstallArtifact(exe, .{});
     const install_test_harness = b.addInstallArtifact(test_harness, .{});
     const install_debugger = b.addInstallArtifact(debugger, .{});
+    const install_fuzzer = b.addInstallArtifact(fuzzer, .{});
 
     b.getInstallStep().dependOn(&install_exe.step);
     b.getInstallStep().dependOn(&install_test_harness.step);
     b.getInstallStep().dependOn(&install_debugger.step);
+    b.getInstallStep().dependOn(&install_fuzzer.step);
 
     const run_step = b.step("run", "Run the app");
     const run_cmd = b.addRunArtifact(exe);
@@ -118,6 +134,12 @@ pub fn build(b: *std.Build) void {
     debugger_step.dependOn(&debugger_cmd.step);
     debugger_cmd.step.dependOn(&install_debugger.step);
     debugger_cmd.addPassthruArgs();
+
+    const fuzzer_step = b.step("fuzz", "Run the fuzzer");
+    const fuzzer_cmd = b.addRunArtifact(fuzzer);
+    fuzzer_step.dependOn(&fuzzer_cmd.step);
+    fuzzer_cmd.step.dependOn(&install_fuzzer.step);
+    fuzzer_cmd.addPassthruArgs();
 
     const exe_tests = b.addTest(.{
         .root_module = exe.root_module,
