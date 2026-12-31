@@ -288,17 +288,15 @@ pub const Lexer = struct {
         self.current = self.current - 1;
 
         if (self.current + 1 < self.input.len and self.input[self.current] == '0') {
-            const c = self.input[self.current + 1];
-
-            const base: ?u8, const prefix_len: usize = switch (c) {
-                'x', 'X' => .{ 16, 2 },
-                'o', 'O' => .{ 8, 2 },
-                'b', 'B' => .{ 2, 2 },
-                else => if (std.ascii.isDigit(c)) .{ 8, 1 } else .{ null, 1 },
+            const base: ?u8 = switch (self.input[self.current + 1]) {
+                'x', 'X' => 16,
+                'o', 'O' => 8,
+                'b', 'B' => 2,
+                else => null,
             };
 
             if (base) |radix| {
-                self.current += prefix_len;
+                self.current += 2;
                 const digits_start = self.current;
                 const digit_predicate: *const fn (u8) bool = switch (radix) {
                     16 => std.ascii.isHex,
@@ -319,6 +317,7 @@ pub const Lexer = struct {
             }
         }
 
+        const first_digit_zero = self.input[self.current] == '0';
         var is_float = false;
 
         self.consumeWhile(isDigit);
@@ -349,7 +348,8 @@ pub const Lexer = struct {
         if (is_float) {
             return self.lexFloat(suffix_start, candidate_types[0]); // always only one candidate float type
         } else {
-            return self.lexInteger(self.start, suffix_start, 10, candidate_types);
+            const base: u8 = if (first_digit_zero) 8 else 10;
+            return self.lexInteger(self.start, suffix_start, base, candidate_types);
         }
     }
 
