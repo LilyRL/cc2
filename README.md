@@ -3,19 +3,6 @@
 A work in progress C compiler in Zig, following 'Writing a C Compiler' by Nora
 Sandler ([link](https://norasandler.com/book/)).
 
-Currently implemented (up to chapter 13):
-- [X] Lexing
-- [X] Preprocessing
-- [X] Parsing
-- [X] Analysis (typechecking, resolving identifiers, etc.)
-- [X] IR
-- [X] Assembly generation and fixups
-- [ ] Debugger
-- [ ] Rewritten test harness
-    - [X] Multithreading
-    - [ ] Fuzz testing
-    - [ ] Additional tests for extra features like preprocessor and builtin functions
-
 If you're wondering where cc1 is, it's [here](https://github.com/LilyRL/my-c-compiler).
 
 ## Hosting
