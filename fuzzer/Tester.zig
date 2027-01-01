@@ -5,13 +5,13 @@ const main = @import("main.zig");
 const max_compile_output = 64 * 1024;
 const max_program_output = 1024 * 1024;
 
-const Failiure = struct {
-    const CompilerResult = struct {
-        stdout: []const u8,
-        stderr: []const u8,
-        output: []const u8,
-    };
+const CompilerResult = struct {
+    stdout: []const u8,
+    stderr: []const u8,
+    output: []const u8,
+};
 
+const Failiure = struct {
     const Reason = enum {
         gcc_compile_failed,
         gcc_sanitize_compile_failed,
@@ -89,7 +89,7 @@ pub fn run(self: *Self, num_threads: usize) !void {
     try stdout.writeStreamingAll(self.io, summary);
 }
 
-fn writeResult(writer: *std.Io.Writer, name: []const u8, result: Failiure.CompilerResult) !void {
+fn writeResult(writer: *std.Io.Writer, name: []const u8, result: CompilerResult) !void {
     try writer.print("--- {s} compiler stdout ---\n{s}\n", .{ name, result.stdout });
     try writer.print("--- {s} compiler stderr ---\n{s}\n", .{ name, result.stderr });
     try writer.print("--- {s} program stdout ---\n{s}\n", .{ name, result.output });
@@ -345,6 +345,8 @@ fn testSeed(
     }
 
     _ = self.passed.fetchAdd(1, .monotonic);
+
+    try thread_dir.deleteDir(self.io, dir_name);
 }
 
 fn recordSkipped(self: *Self) void {

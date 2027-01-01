@@ -9,8 +9,8 @@ const Tester = @import("Tester.zig");
 const prelude = @embedFile("prelude.c");
 
 pub fn main(init: std.process.Init) !void {
-    const num_threads = try std.Thread.getCpuCount() - 2;
-    var tester = Tester{ .gpa = init.gpa, .io = init.io, .num_runs = 500 };
+    const num_threads = try std.Thread.getCpuCount();
+    var tester = Tester{ .gpa = init.gpa, .io = init.io, .num_runs = 10_000 };
     try tester.run(num_threads);
 }
 

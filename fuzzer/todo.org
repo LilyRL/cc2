@@ -1,0 +1,71 @@
+* bugs
+- arena use in threads may cause memory leaks, problem on very long runs
+
+* refactors
+- run cc2 in a subprocess so that it can crash or timeout safely
+- compare exit code also
+- if one doesnt terminate but the other doesnt, it indicates a difference in behaviour
+- log more
+- retry generation when randomProgram returns null, instead of just an empty function
+- for switch cases, generate the value as a small literal, and have all the
+  cases also be small
+- make bounded, but still somewhat random loops, so they dont just all time out
+- add =-Werror=sequence-point=
+
+* features
+- functions/function calls
+  - test with lots and lots of parameters. more than 6 int, and more than 8
+    floats. maybe random decreasing with a low lambda.
+- globals, statics
+  - zero initialized, constant evaluation
+- ptr casts, ptr->int/int->ptr
+- preprocessor testing
+- more literal spellings
+  - floats: .5, 5.
+  - negative zero
+- distinguish more different failiures in counter
+  - generated
+  - generator retry
+  - gcc compile failure
+  - sanitizer compile failure
+  - ub (with sanitizer diagnostic)
+  - timeout
+  - output-limit
+  - cc2 compile failure/crash
+  - runtime crash
+  - output mismatch
+  - exit-code mismatch
+
+* trimming big test files
+some of these, like return and continue can be done at generation time,
+since we can just stop generating anything in this block. break in
+continue/break/return branch.
+
+others we might want to only do the work on failiures
+
+some may also require writing an AST evaluator, which I dont want to do, or we
+could just get a compiler to give us the answer. definately need to at least
+write something nice to evaluate an expression/block and give us the result.
+
+** can remove prelude from output
+** dead code elimination
+there should be less dead code once we've completed everything above.
+** anything inside if(0)
+** if(1) can be replaced with nothing
+** anything after & in the same block as return and continue
+** mutation
+  randomly remove parts of the code until we cannot go any further without
+  creating a program that compiles same with both compilers
+
+  also we need to verify that it is actually the same bug after simplification,
+  otherwise this would make some bugs impossible to find.
+
+  this seems difficult and im not sure how effective it would be, but it is cool.
+
+
+* new types of testing
+- input random data/invalid programs/valid programs with small mutations to byte
+  stream, and check that cc2 doesnt panic.
+- fuzz constant expression evaluation being equal to the output of a compiled
+  program returning that expression as the return code.
+- mutation testing optimising for code coverage. how does one measure code coverage?

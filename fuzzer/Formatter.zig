@@ -175,6 +175,10 @@ fn writeDecl(self: Formatter, declaration: anytype) Err!void {
 
 fn stmtIndented(self: Formatter, s: *const ast.Stmt, depth: usize) Err!void {
     switch (s.*) {
+        .side_effects => |e| {
+            try self.expr(e);
+            try self.out.writeAll(";");
+        },
         .ret => |ret| {
             try self.out.writeAll("return ");
             try self.expr(ret);

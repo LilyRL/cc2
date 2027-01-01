@@ -311,24 +311,27 @@ pub const Expr = union(enum) {
     builtin: struct { builtin: Builtin, args: []*Expr },
     call: struct { name: []const u8, args: []*Expr },
 
+    const side_effect_probabilities = Probabilities(Tag, &.{
+        .{ .assign, 5 },
+        .{ .fix, 1 },
+    });
+
     const probabilities = Probabilities(Tag, &.{
         .{ .variable, 10 },
         .{ .literal, 10 },
         .{ .cast, 2 },
         .{ .deref, 2 },
         .{ .addr_of, 2 },
-        .{ .assign, 2 },
         .{ .unary, 5 },
         .{ .binary, 5 },
-        .{ .fix, 1 },
         .{ .conditional, 1 },
         .{ .builtin, 1 },
     });
 
-    fn random(state: RandomState, ret: Type, depth: usize) Err!?*Expr {
+    fn random(state: RandomState, ret: Type, depth: usize, side_effects: bool) Err!?*Expr {
         var tries: usize = 0;
         while (tries < max_tries) : (tries += 1) {
-            const option = probabilities.choose(state.rng);
+            const option = if (side_effects) side_effect_probabilities.choose(state.rng) else probabilities.choose(state.rng);
 
             if (depth >= max_depth) {
                 switch (option) {
@@ -356,13 +359,13 @@ pub const Expr = union(enum) {
                 .cast => {
                     if (ret == .ptr) continue;
                     const other_type = Type.randomNonPointer(state.rng);
-                    const expr = try Expr.random(state, other_type, depth + 1) orelse continue;
+                    const expr = try Expr.random(state, other_type, depth + 1, false) orelse continue;
                     return state.createExpr(.{ .cast = .{ .expr = expr, .target_type = ret } });
                 },
                 .deref => {
                     const ptr_type = try state.arena.create(Type);
                     ptr_type.* = ret;
-                    const expr = try Expr.random(state, .{ .ptr = ptr_type }, depth + 1) orelse continue;
+                    const expr = try Expr.random(state, .{ .ptr = ptr_type }, depth + 1, false) orelse continue;
                     return state.createExpr(.{ .deref = expr });
                 },
                 .addr_of => {
@@ -375,23 +378,23 @@ pub const Expr = union(enum) {
                 },
                 .assign => {
                     const lvalue = try LValue.random(state, ret) orelse continue;
-                    const rvalue = try Expr.random(state, ret, depth + 1) orelse continue;
+                    const rvalue = try Expr.random(state, ret, depth + 1, false) orelse continue;
                     return state.createExpr(.{ .assign = .{ .lvalue = lvalue, .rvalue = rvalue } });
                 },
                 .unary => {
                     const op = UnaryOperator.randomOperatorThatReturnsType(ret, state.rng) orelse continue;
-                    const operand = try Expr.random(state, ret, depth + 1) orelse continue;
+                    const operand = try Expr.random(state, ret, depth + 1, false) orelse continue;
                     return state.createExpr(.{ .unary = .{ .operand = operand, .op = op } });
                 },
                 .binary => {
                     const op_type = BinaryOperator.randomOperatorThatReturnsType(ret, state.rng) orelse continue;
                     const lhs_ty = state.choice(Type, op_type.lhs);
                     const rhs_ty = state.choice(Type, op_type.rhs);
-                    const lhs = try Expr.random(state, lhs_ty, depth + 1) orelse continue;
+                    const lhs = try Expr.random(state, lhs_ty, depth + 1, false) orelse continue;
                     const rhs = if (op_type.op.isShift())
                         try state.createExpr(.{ .literal = Constant.randomUintLessThan(state.rng, lhs_ty.sizeBits()) })
                     else
-                        try Expr.random(state, rhs_ty, depth + 1) orelse continue;
+                        try Expr.random(state, rhs_ty, depth + 1, false) orelse continue;
 
                     const safe_rhs = if (op_type.op == .div or op_type.op == .mod) blk: {
                         const function_name = switch (rhs_ty) {
@@ -417,9 +420,9 @@ pub const Expr = union(enum) {
                     return state.createExpr(.{ .fix = .{ .op = op, .target = target, .pos = position } });
                 },
                 .conditional => {
-                    const cond = try Expr.random(state, .int, depth + 1) orelse continue;
-                    const if_true = try Expr.random(state, ret, depth + 1) orelse continue;
-                    const if_false = try Expr.random(state, ret, depth + 1) orelse continue;
+                    const cond = try Expr.random(state, .int, depth + 1, false) orelse continue;
+                    const if_true = try Expr.random(state, ret, depth + 1, false) orelse continue;
+                    const if_false = try Expr.random(state, ret, depth + 1, false) orelse continue;
                     return state.createExpr(.{ .conditional = .{ .cond = cond, .if_true = if_true, .if_false = if_false } });
                 },
                 .builtin => {
@@ -428,7 +431,7 @@ pub const Expr = union(enum) {
                     var args = try state.arena.alloc(*Expr, arguement_types.len);
                     var all_args_valid = true;
                     for (arguement_types, 0..) |arg_type, i| {
-                        args[i] = try Expr.random(state, arg_type, depth + 1) orelse {
+                        args[i] = try Expr.random(state, arg_type, depth + 1, false) orelse {
                             all_args_valid = false;
                             break;
                         };
@@ -464,7 +467,7 @@ pub const LValue = union(enum) {
         const options: []const Tag = &.{ .variable, .deref };
         const offset = state.rng.uintAtMost(usize, 1);
 
-        for (0..10) |i| {
+        for (0..2) |i| {
             const option = options[(offset + i) % options.len];
             switch (option) {
                 .variable => {
@@ -480,11 +483,9 @@ pub const LValue = union(enum) {
                     }
                 },
                 .deref => {
-                    const inner_type = switch (ty) {
-                        .ptr => |inner| inner.*,
-                        else => continue,
-                    };
-                    const lvalue = try LValue.random(state, inner_type) orelse return null;
+                    const inner_type = try state.arena.create(Type);
+                    inner_type.* = ty;
+                    const lvalue = try LValue.random(state, .{ .ptr = inner_type }) orelse return null;
                     const ptr = try state.arena.create(LValue);
                     ptr.* = .{ .deref = lvalue };
                     return ptr;
@@ -663,6 +664,7 @@ pub const UnaryOperator = enum {
 };
 
 pub const Stmt = union(enum) {
+    side_effects: *Expr,
     ret: *Expr,
     iff: struct { cond: *Expr, if_true: *Stmt, if_false: ?*Stmt },
     decl: struct { name: []const u8, value: *Expr, ty: Type },
@@ -698,6 +700,7 @@ pub const Stmt = union(enum) {
     const max_tries = 10;
 
     const probabilities = Probabilities(Tag, &.{
+        .{ .side_effects, 20 },
         .{ .ret, 1 },
         .{ .iff, 5 },
         .{ .decl, 50 },
@@ -716,12 +719,17 @@ pub const Stmt = union(enum) {
             const option = probabilities.choose(state.rng);
 
             switch (option) {
+                .side_effects => {
+                    const ty = try Type.random(state.rng, state.arena);
+                    const expr = try Expr.random(state, ty, 0, true) orelse continue;
+                    return state.createStmt(.{ .side_effects = expr });
+                },
                 .ret => {
-                    const expr = try Expr.random(state, state.function_return_type, 0) orelse continue;
+                    const expr = try Expr.random(state, state.function_return_type, 0, false) orelse continue;
                     return state.createStmt(.{ .ret = expr });
                 },
                 .iff => {
-                    const cond = try Expr.random(state, .int, 0) orelse continue;
+                    const cond = try Expr.random(state, .int, 0, false) orelse continue;
                     const if_true = try randomBlockStmt(state) orelse continue;
                     const if_false = if (randomBool(state.rng))
                         try randomBlockStmt(state) orelse continue
@@ -731,7 +739,7 @@ pub const Stmt = union(enum) {
                 },
                 .decl => {
                     const ty = try Type.random(state.rng, state.arena);
-                    const value = try Expr.random(state, ty, 0) orelse continue;
+                    const value = try Expr.random(state, ty, 0, false) orelse continue;
                     const name = try state.createRandomVariable(ty);
                     return state.createStmt(.{ .decl = .{ .name = name, .ty = ty, .value = value } });
                 },
@@ -751,13 +759,13 @@ pub const Stmt = union(enum) {
                     const scope = try state.createLoopScope();
                     defer scope.deinit();
                     const body = try randomBlockStmt(scope) orelse continue;
-                    const cond = try Expr.random(scope, .int, 0) orelse continue;
+                    const cond = try Expr.random(scope, .int, 0, false) orelse continue;
                     return state.createStmt(.{ .do_while = .{ .cond = cond, .body = body } });
                 },
                 .@"while" => {
                     const scope = try state.createLoopScope();
                     defer scope.deinit();
-                    const cond = try Expr.random(scope, .int, 0) orelse continue;
+                    const cond = try Expr.random(scope, .int, 0, false) orelse continue;
                     const body = try randomBlockStmt(scope) orelse continue;
                     return state.createStmt(.{ .@"while" = .{ .cond = cond, .body = body } });
                 },
@@ -766,16 +774,16 @@ pub const Stmt = union(enum) {
                     defer scope.deinit();
                     const init: ForInit = if (randomBool(state.rng)) blk: {
                         const ty = try Type.random(scope.rng, scope.arena);
-                        const value = try Expr.random(scope, ty, 0) orelse continue;
+                        const value = try Expr.random(scope, ty, 0, false) orelse continue;
                         const name = try scope.createRandomVariable(ty);
                         break :blk .{ .decl = .{ .name = name, .ty = ty, .value = value } };
-                    } else .{ .expr = try Expr.random(scope, .int, 0) orelse continue };
+                    } else .{ .expr = try Expr.random(scope, .int, 0, false) orelse continue };
                     const cond = if (randomBool(state.rng))
-                        try Expr.random(scope, .int, 0) orelse continue
+                        try Expr.random(scope, .int, 0, false) orelse continue
                     else
                         null;
                     const post = if (randomBool(state.rng))
-                        try Expr.random(scope, .int, 0) orelse continue
+                        try Expr.random(scope, .int, 0, false) orelse continue
                     else
                         null;
                     const body = try randomBlock(scope) orelse continue;
@@ -788,7 +796,7 @@ pub const Stmt = union(enum) {
                 },
                 .@"switch" => {
                     const switch_ty = Type.randomInteger(state.rng);
-                    const value = try Expr.random(state, switch_ty, 0) orelse continue;
+                    const value = try Expr.random(state, switch_ty, 0, false) orelse continue;
                     const scope = try state.createSwitchScope();
                     defer scope.deinit();
 
