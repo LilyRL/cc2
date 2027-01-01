@@ -54,13 +54,13 @@ there should be less dead code once we've completed everything above.
 ** if(1) can be replaced with nothing
 ** anything after & in the same block as return and continue
 ** mutation
-  randomly remove parts of the code until we cannot go any further without
-  creating a program that compiles same with both compilers
+randomly remove parts of the code until we cannot go any further without
+creating a program that compiles same with both compilers
 
-  also we need to verify that it is actually the same bug after simplification,
-  otherwise this would make some bugs impossible to find.
+also we need to verify that it is actually the same bug after simplification,
+otherwise this would make some bugs impossible to find.
 
-  this seems difficult and im not sure how effective it would be, but it is cool.
+this seems difficult and im not sure how effective it would be, but it is cool.
 
 
 * new types of testing
